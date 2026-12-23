@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
 import { low, flatten, bakeCharacter } from './quality.js';
+import { floorAt } from './world.js';
 
 export const TEAMS = [
   { name: 'Gorillas', css: '#7fc3ea', fur: 0x4d5058, fur2: 0xa3a8af, skin: 0x7a6c6d, cloth: 0x5f8ba6, dark: 0x3c5466, bulk: 1.18 },
@@ -28,12 +29,23 @@ const rbox = (w, h, d, r = .02) => { const s = new THREE.Shape(), a = w / 2 - r,
 
 // ---------- weapons (barrel points to -z, hand grip at the origin) ----------
 export const GUNS = [
-  { name: 'Thornback AR', mag: 30, dmg: 23, head: 2.4, rate: .092, spread: .011, ads: .0025, pellets: 1, kick: .014, reload: 2.1, auto: true, sound: 'rifle', fore: V(0, .03, -.36), muzzle: V(0, .058, -.80), eye: V(0, .163, .2), magAt: V(0, -.03, -.13), reserve: 30 },
-  { name: 'Stumpbreaker', mag: 6, dmg: 13, head: 1.6, rate: .72, spread: .05, ads: .035, pellets: 8, kick: .06, reload: 2.4, auto: false, sound: 'shotgun', fore: V(0, .015, -.40), muzzle: V(0, .06, -.82), eye: V(0, .108, .22), magAt: V(0, 0, -.13), reserve: 6 },
-  { name: 'Acorn 9', mag: 14, dmg: 27, head: 2.2, rate: .15, spread: .014, ads: .005, pellets: 1, kick: .024, reload: 1.4, auto: false, sound: 'pistol', fore: V(-.02, -.05, .01), muzzle: V(0, .062, -.2), eye: V(0, .098, .36), magAt: V(0, -.05, .01), reserve: 14 },
+  { name: 'Thornback AR', mag: 30, dmg: 23, head: 2.4, rate: .092, spread: 0, ring: .021, pellets: 1, kick: .012, reload: 2.1, auto: true, sound: 'rifle', fore: V(0, .03, -.36), muzzle: V(0, .058, -.80), magAt: V(0, -.03, -.13), reserve: 30 },
+  { name: 'Stumpbreaker', mag: 6, dmg: 13, head: 1.6, rate: .72, spread: .035, ring: .035, pellets: 8, kick: .06, reload: 2.4, auto: false, sound: 'shotgun', fore: V(0, .015, -.40), muzzle: V(0, .06, -.82), magAt: V(0, 0, -.13), reserve: 6 },
+  { name: 'Acorn 9', mag: 14, dmg: 27, head: 2.2, rate: .15, spread: 0, ring: .016, pellets: 1, kick: .024, reload: 1.4, auto: false, sound: 'pistol', fore: V(-.02, -.05, .01), muzzle: V(0, .062, -.2), magAt: V(0, -.05, .01), reserve: 14 },
 ];
 let flashM; function flashMat() { if (flashM) return flashM; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.translate(64, 64); for (let i = 0; i < 9; i++) { g.rotate(.7 + Math.random() * .3); const l = 34 + Math.random() * 28, a = g.createLinearGradient(0, 0, l, 0); a.addColorStop(0, 'rgba(255,240,190,.95)'); a.addColorStop(1, 'rgba(255,130,30,0)'); g.fillStyle = a; g.beginPath(); g.moveTo(0, -8); g.lineTo(l, 0); g.lineTo(0, 8); g.fill(); } const r = g.createRadialGradient(0, 0, 0, 0, 0, 26); r.addColorStop(0, '#fff'); r.addColorStop(1, 'rgba(255,190,80,0)'); g.fillStyle = r; g.fillRect(-64, -64, 128, 128); return flashM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }); }
-export function makeGun(i) {
+// Reflex sight: the dot is drawn, for each eye, exactly in line with the point the barrel is aimed at. It stays true wherever you hold your head.
+export const aimAt = { value: V(0, 0, -20) };
+const sightGlass = ring => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { aim: aimAt, ring: { value: ring } },
+  vertexShader: 'varying vec3 v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);v=p.xyz;gl_Position=projectionMatrix*p;}',
+  fragmentShader: `precision highp float;varying vec3 v;uniform vec3 aim;uniform float ring;void main(){vec3 t=(viewMatrix*vec4(aim,1.)).xyz;float r=length(normalize(v)-normalize(t));
+    float d=1.-smoothstep(.0028,.0048,r),o=(1.-smoothstep(.0010,.0026,abs(r-ring)))*.85,g=max(d,o);gl_FragColor=vec4(mix(vec3(.55,.8,.78),vec3(1.,.1,.05),step(.02,g)),max(g,.07));}` });
+const SIGHT = [[.163, -.13, .05, .07], [.135, -.1, .056, .062], [.119, -.03, .04, .042]]; // centre height, distance, width, height
+function addSight(g, i, M, own) {
+  const [y, z, w, h] = SIGHT[i], b = y - h / 2; add(g, box, M, 0, b - .006, z, [w + .008, .012, .05]); for (const s of [1, -1]) add(g, box, M, s * (w / 2 + .002), y, z, [.005, h, .022]); add(g, box, M, 0, y + h / 2, z, [w + .009, .005, .022]);
+  if (own) { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), sightGlass(GUNS[i].ring)); q.position.set(0, y, z); q.renderOrder = 5; g.add(q); }
+}
+export function makeGun(i, own = false) {
   const g = new THREE.Group(), M = mat(0x23262a, .48, .55), P = mat(0x34383a, .8), W = mat(0x6e4a2c, .7), T = mat(0x86795c, .85);
   g.mag = new THREE.Group(); g.add(g.mag);
   if (i === 0) {
@@ -44,10 +56,6 @@ export function makeGun(i) {
     add(g, rbox(.036, .115, .05, .014), P, 0, -.045, .02, null, -.32); add(g, box, M, 0, -.022, -.045, [.01, .006, .07]); add(g, box, M, 0, -.008, -.03, [.008, .03, .008], .2);
     add(g, cyl, M, 0, .055, .13, [.016, .16, .016], 1.571); add(g, rbox(.03, .038, .16, .012), P, 0, .052, .23); add(g, rbox(.026, .026, .13, .01), P, 0, -.008, .25, null, .28); add(g, rbox(.036, .12, .024, .01), M, 0, .018, .315);
     for (let k = 0; k < 4; k++) add(g.mag, rbox(.028, .055, .062, .008), P, 0, -.045 - k * .043, -.13 - k * k * .0045, null, .1 * k);
-    // open red-dot sight
-    add(g, box, M, 0, .115, -.12, [.034, .016, .075]); for (const s of [1, -1]) add(g, box, M, s * .024, .158, -.13, [.006, .072, .04]); add(g, box, M, 0, .195, -.13, [.054, .006, .04]);
-    add(g, new THREE.PlaneGeometry(.044, .068), new THREE.MeshStandardMaterial({ color: 0x9fd0c8, transparent: true, opacity: .1, roughness: .1, depthWrite: false }), 0, .16, -.13).castShadow = false;
-    const dot = add(g, new THREE.CircleGeometry(.0016, 12), new THREE.MeshBasicMaterial({ color: 0xff2a18, toneMapped: false, fog: false }), 0, .163, -.128); dot.castShadow = false;
   } else if (i === 1) {
     add(g, rbox(.05, .078, .25, .014), M, 0, .045, -.08); add(g, cyl, M, 0, .066, -.51, [.015, .62, .015], 1.571); add(g, cyl, M, 0, .03, -.45, [.014, .5, .014], 1.571);
     g.pump = add(g, rbox(.052, .05, .17, .02), W, 0, .026, -.42); add(g, rbox(.04, .07, .13, .018), W, 0, .0, .08, null, -.3); add(g, rbox(.044, .11, .24, .02), W, 0, -.03, .24, null, -.1); add(g, rbox(.046, .125, .02, .008), P, 0, -.045, .365, null, -.1);
@@ -58,6 +66,7 @@ export function makeGun(i) {
     add(g, cyl, M, 0, .064, -.198, [.008, .02, .008], 1.571); add(g, box, M, 0, .089, -.18, [.004, .012, .006]); for (const s of [1, -1]) add(g, box, M, s * .009, .089, -.01, [.007, .012, .008]); add(g, box, M, 0, .0, -.075, [.007, .005, .05]);
     add(g.mag, rbox(.024, .1, .034, .006), M, 0, -.045, .008, null, -.22);
   }
+  addSight(g, i, M, own);
   g.flash = new THREE.Group(); g.flash.position.copy(GUNS[i].muzzle); g.add(g.flash);
   const fm = flashMat(), star = new THREE.PlaneGeometry(.34, .34); for (const r of [[0, 0, 0], [0, 1.571, 0], [1.571, 0, 0]]) { const c = new THREE.Mesh(star, fm); c.rotation.set(...r); if (r[0] || r[1]) c.position.z = -.09; g.flash.add(c); } g.flash.visible = false; return g;
 }
@@ -99,7 +108,7 @@ const span = (o, a, b) => { o.position.copy(a).add(b).multiplyScalar(.5); o.quat
 class Limb {
   constructor(g, m1, m2, l1, l2, r) { this.l1 = l1; this.l2 = l2; this.a = bone(g, m1, r[0], r[1], l1); this.b = bone(g, m2, r[1], r[2], l2); this.end = V(); this.elbow = V(); }
   solve(root, target, pole) {
-    const d = b_.copy(target).sub(root), L = Math.min(d.length(), (this.l1 + this.l2) * .995), n = d.normalize(), x = (this.l1 ** 2 - this.l2 ** 2 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, this.l1 ** 2 - x * x));
+    const d = b_.copy(target).sub(root), L = Math.max(d.length(), .02), k = Math.max(1, L / ((this.l1 + this.l2) * .995)), l1 = this.l1 * k, l2 = this.l2 * k, n = d.normalize(), x = (l1 * l1 - l2 * l2 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)); this.a.scale.y = this.b.scale.y = k;
     c_.copy(pole).addScaledVector(n, -pole.dot(n)).normalize(); this.elbow.copy(root).addScaledVector(n, x).addScaledVector(c_, h); this.end.copy(root).addScaledVector(n, L); span(this.a, root, this.elbow); span(this.b, this.elbow, this.end);
   }
 }
@@ -127,41 +136,42 @@ function makeHead(team) {
   return g;
 }
 
-const Q0 = new THREE.Quaternion();
+const Q0 = new THREE.Quaternion(), HEAD_Y = .6;
+/** A legless ape that gets around on its arms. Its root sits .62 below the eyes, which is ground level when it rests. */
 export class Ape {
   constructor(team, name) {
-    this.team = team; const T = TEAMS[team], b = T.bulk, g = this.root = new THREE.Group(), F = fur(T.fur), F2 = fur(T.fur2); this.body = new THREE.Group(); g.add(this.body);
-    const t = this.torso = new THREE.Group(); this.body.add(t);
-    add(t, ball, F, 0, 1.17, .0, [.225 * b, .25, .165 * b]); add(t, ball, F, 0, .93, .01, [.19 * b, .2, .155 * b]); add(t, ball, team ? F2 : mat(T.skin, .8), 0, 1.15, -.05 * b, [.155 * b, .19, .128 * b]); if (!team) add(t, ball, F2, 0, 1.08, .05, [.2, .24, .15]);
-    add(t, ball, cloth(T.dark), 0, .84, .01, [.195 * b, .13, .165 * b]); add(t, torus(.18 * b, .02, 6, 22), mat(0x2b2119), 0, .93, .01, [1, .85, 1.6], 1.571);
-    for (const s of [1, -1]) add(t, ball, F, s * .215 * b, 1.32, 0, [.09 * b, .085, .09 * b]);
-    this.vest = makeVest(team); this.vest.position.set(0, 1.16, 0); t.add(this.vest);
-    this.head = new THREE.Group(); this.head.add(makeHead(team)); this.head.lids = this.head.children[0].lids; this.head.position.set(0, 1.53, -.03); t.add(this.head); add(t, ball, F, 0, 1.38, .0, [.11 * b, .1, .11 * b]);
+    this.team = team; const T = TEAMS[team], b = T.bulk, g = this.root = new THREE.Group(), F = fur(T.fur), F2 = fur(T.fur2), S = mat(T.skin, .8), D = cloth(T.dark); this.body = new THREE.Group(); g.add(this.body);
+    const t = this.torso = new THREE.Group(); t.position.set(0, HEAD_Y, .06); this.body.add(t);
+    if (!team) { // a barrel chest, silver back and heavy shoulders
+      add(t, ball, F, 0, -.27, .02, [.265, .19, .19]); add(t, ball, F2, 0, -.23, .09, [.225, .185, .15]); add(t, ball, F, 0, -.42, .02, [.2, .16, .165]); add(t, ball, F, 0, -.13, .05, [.17, .12, .14]);
+      for (const s of [1, -1]) { add(t, ball, S, s * .085, -.25, -.125, [.1, .08, .065], 0, 0, s * .15); add(t, ball, F, s * .235, -.17, .02, [.115, .1, .11]); } for (let i = 0; i < 3; i++) add(t, ball, S, 0, -.35 - i * .055, -.135 + i * .012, [.09 - i * .012, .026, .03]);
+    } else { // a slim, pear-shaped body with a pale front and a long curling tail
+      add(t, ball, F, 0, -.25, .02, [.17, .17, .135]); add(t, ball, F, 0, -.41, .025, [.175, .16, .155]); add(t, ball, F2, 0, -.3, -.045, [.125, .19, .105]); add(t, ball, F2, 0, -.13, .01, [.12, .08, .11]);
+      for (const s of [1, -1]) add(t, ball, F2, s * .165, -.17, .02, [.075, .07, .075]);
+      const pts = []; for (let i = 0; i < 26; i++) { const u = i / 25; if (u < .5) pts.push(V(0, -.46 + Math.sin(u * 3) * .1, .13 + u * .75)); else { const a = (u - .5) * 13, r = .15 * (1.15 - u); pts.push(V(0, -.36 + .16 - Math.cos(a) * r * 1.6, .5 + Math.sin(a) * r * 1.6)); } } this.tail = add(t, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), low ? 22 : 48, .024, low ? 5 : 8), F);
+    }
+    add(t, torus(.13 * b + .02, .03, 6, 20), D, 0, -.12, .01, [1.05, 1, 1.1], 1.45); add(t, new THREE.ConeGeometry(.085, .17, 4), D, 0, -.2, -.155 * b - .02, [1, 1, .35], 3.3); // team neckerchief
+    this.vest = makeVest(team); this.vest.position.set(0, -.3, .02); this.vest.scale.set(1.04, .76, 1.02); t.add(this.vest);
+    this.head = new THREE.Group(); this.head.add(makeHead(team)); this.head.lids = this.head.children[0].lids; this.head.position.set(0, HEAD_Y, .06); this.body.add(this.head);
     this.helmet = makeHelmet(team); this.helmet.position.set(0, team ? .078 : .098, .02); if (!team) this.helmet.scale.setScalar(1.03); this.head.add(this.helmet);
-    this.arms = new Arms(t, team); this.legs = [1, -1].map(s => { const l = new Limb(this.body, cloth(T.dark), F, .4, .4, [.098 * b, .07 * b, .05 * b]); const f = new THREE.Group(); add(f, rbox(.1 * b + .01, .075, .25, .03), mat(0x2e251c, .9), 0, .035, -.05); this.body.add(f); return { l, f, s }; });
-    if (team) { const pts = []; for (let i = 0; i < 26; i++) { const u = i / 25; if (u < .5) pts.push(V(0, .85 - Math.sin(u * 3) * .22, .14 + u * 1.0)); else { const a = (u - .5) * 13, r = .15 * (1.15 - u); pts.push(V(0, .64 + .14 - Math.cos(a) * r * 1.6, .64 + Math.sin(a) * r * 1.6)); } } this.tail = add(this.body, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), low ? 22 : 48, .025, low ? 5 : 8), F); }
-    this.guns = GUNS.map((_, i) => { const w = makeGun(i); w.visible = false; t.add(w); return w; });
-    this.name = this.label(name, T.css); this.name.position.y = 2.08; g.add(this.name); this.phase = Math.random() * 6; this.lastPos = V(); this.dead = 0; this.flashT = 0; this.blink = 1;
-    if (low) { const s = new THREE.Mesh(new THREE.CircleGeometry(.45, 16), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false })); s.rotation.x = -1.571; s.position.y = .05; g.add(s); }
+    this.arms = new Arms(this.body, team, .42); this.guns = GUNS.map((_, i) => { const w = makeGun(i); w.visible = false; this.body.add(w); return w; });
+    this.name = this.label(name, T.css); this.name.position.y = 1.12; g.add(this.name); this.phase = Math.random() * 6; this.lastPos = V(); this.vel = V(); this.dead = 0; this.flashT = 0; this.blink = 1;
+    if (low) { const s = this.blob = new THREE.Mesh(new THREE.CircleGeometry(.36, 16), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .32, depthWrite: false })); s.rotation.x = -1.571; g.add(s); }
   }
   /** Quest: draw the whole ape at once. Call after any custom gear is fitted. */
-  bake() { const a = this.arms; bakeCharacter(this.root, [this.body, this.torso, this.head, this.helmet, this.vest, a.L.a, a.L.b, a.R.a, a.R.b, a.hl, a.hr, ...this.legs.flatMap(q => [q.l.a, q.l.b, q.f]), ...(this.tail ? [this.tail] : []), ...this.head.lids, ...this.guns.flatMap(w => [w, w.mag])]); }
-  label(txt, css) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d'); x.font = '600 30px system-ui,sans-serif'; x.textAlign = 'center'; x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.65)'; x.strokeText(txt, 128, 34); x.fillStyle = css; x.fillText(txt, 128, 34); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); s.scale.set(1.3, .245, 1); return s; }
-  /** s: {p,yaw,pitch,cr,w,hel,ves,dead,air,lh?,rh?,rq?} */
+  bake() { const a = this.arms; bakeCharacter(this.root, [this.body, this.torso, this.head, this.helmet, this.vest, a.L.a, a.L.b, a.R.a, a.R.b, a.hl, a.hr, ...(this.tail ? [this.tail] : []), ...this.head.lids, ...this.guns.flatMap(w => [w, w.mag])]); }
+  label(txt, css) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d'); x.font = '600 30px system-ui,sans-serif'; x.textAlign = 'center'; x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.65)'; x.strokeText(txt, 128, 34); x.fillStyle = css; x.fillText(txt, 128, 34); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); s.scale.set(1.1, .207, 1); return s; }
+  /** s: {p, yaw, pitch, w, hel, ves, dead} and, relative to p and yaw: lh, rh (hands) and rq (gun) */
   update(s, dt) {
-    const g = this.root, sp = Math.hypot(s.p.x - this.lastPos.x, s.p.z - this.lastPos.z) / Math.max(dt, .001); this.speed = (this.speed || 0) * .85 + Math.min(sp, 8) * .15; this.lastPos.copy(s.p);
-    g.position.copy(s.p); g.rotation.y = s.yaw; this.phase += dt * (2 + this.speed * 1.9);
-    this.dead = s.dead ? Math.min(1, this.dead + dt * 2.6) : 0; this.body.rotation.x = this.dead * this.dead * 1.5; this.body.position.y = this.dead * .12; this.name.visible = !s.dead && !this.hideName;
-    const m = Math.min(1, this.speed / 3), cr = s.drop || (s.cr ? .42 : 0), bob = Math.abs(Math.sin(this.phase)) * .035 * m; this.torso.position.y = -cr + bob; this.torso.rotation.x = -.1 * m - (cr ? .12 : 0);
-    // which way are we moving relative to where we face?
-    for (const { l, f, s: q } of this.legs) { const a = this.phase + (q > 0 ? 0 : Math.PI), st = Math.sin(a) * .3 * m, up = Math.max(0, Math.cos(a)) * .17 * m + (s.air ? .16 : 0), foot = V(q * .13 * TEAMS[this.team].bulk, .07 + up, -st - .01); l.solve(V(q * .11 * TEAMS[this.team].bulk, .84 - cr + bob, .01), foot, V(q * .12, .1, -1)); f.position.set(l.end.x, l.end.y - .07, l.end.z); f.rotation.x = up * 1.6; }
-    if (this.tail) this.tail.rotation.set(Math.sin(this.phase * .5) * .06, Math.sin(this.phase * .4) * .22, 0), this.tail.position.y = -cr;
-    this.head.rotation.x = s.pitch * .75 - this.torso.rotation.x; this.helmet.visible = !!s.hel; this.vest.visible = !!s.ves;
-    this.blink -= dt; if (this.blink < 0) this.blink = 2 + Math.random() * 3; const shut = s.dead || this.blink < .12; for (const l of this.head.lids) l.scale.y = shut ? .024 : .001;
+    const g = this.root, v = a_.copy(s.p).sub(this.lastPos).divideScalar(Math.max(dt, .001)).clampLength(0, 9); this.vel.lerp(v, Math.min(1, dt * 7)); this.speed = this.vel.length(); this.lastPos.copy(s.p); this.phase += dt * (1.5 + this.speed);
+    g.position.copy(s.p); g.rotation.y = s.yaw; this.dead = s.dead ? Math.min(1, this.dead + dt * 2.6) : 0; this.body.rotation.x = this.dead * this.dead * 1.5; this.body.position.y = this.dead * .14; this.name.visible = !s.dead && !this.hideName;
+    const c = Math.cos(s.yaw), n = Math.sin(s.yaw), fwd = -this.vel.x * n - this.vel.z * c, side = this.vel.x * c - this.vel.z * n; this.torso.rotation.set(Math.max(-.7, Math.min(.5, -fwd * .07)), 0, Math.max(-.4, Math.min(.4, -side * .05))); // the body swings below the head
+    if (this.tail) this.tail.rotation.set(Math.sin(this.phase * .5) * .08, Math.sin(this.phase * .4) * .25, 0);
+    this.head.rotation.x = s.pitch * .85; this.helmet.visible = !!s.hel; this.vest.visible = !!s.ves; this.blink -= dt; if (this.blink < 0) this.blink = 2 + Math.random() * 3; const shut = s.dead || this.blink < .12; for (const l of this.head.lids) l.scale.y = shut ? .024 : .001;
     this.guns.forEach((w, i) => w.visible = i === s.w); const w = this.guns[s.w], G = GUNS[s.w]; this.flashT -= dt; w.flash.visible = this.flashT > 0;
-    if (s.rh) { w.position.copy(s.rh); w.position.y += cr; w.quaternion.copy(s.rq); } else { w.position.set(s.w === 2 ? .06 : .13, 1.25 + s.pitch * .1, s.w === 2 ? -.5 : -.33); w.rotation.set(s.pitch - this.torso.rotation.x, .03, 0); }
-    const tr = w.position.clone(), tl = s.lh ? s.lh.clone().setY(s.lh.y + cr) : G.fore.clone().applyQuaternion(w.quaternion).add(w.position); if (s.rel && !s.lh) tl.set(-.02, 1.08, -.27 + Math.sin(this.phase * 2) * .05);
-    const k = .215 * TEAMS[this.team].bulk; this.arms.set(V(-k, 1.32, 0), V(k, 1.32, 0), tl, tr, w.quaternion, w.quaternion);
+    if (s.rh) { w.position.copy(s.rh); w.quaternion.copy(s.rq); } else { w.position.set(.13, .34, -.3); w.rotation.set(s.pitch, .03, 0); }
+    const fore = G.fore.clone().applyQuaternion(w.quaternion).add(w.position), tl = s.lh || fore, k = .22 * TEAMS[this.team].bulk; this.arms.set(V(-k, HEAD_Y - .18, .07), V(k, HEAD_Y - .18, .07), tl, w.position, tl.distanceTo(fore) < .12 ? w.quaternion : Q0, w.quaternion);
+    if (this.blob) { const f = floorAt(s.p.x, s.p.z, s.p.y + .2) - s.p.y; this.blob.position.y = f + .03; this.blob.visible = f > -4; }
   }
   flash() { this.flashT = .045; }
   dispose() { this.root.removeFromParent(); this.name.material.map.dispose(); this.name.material.dispose(); }

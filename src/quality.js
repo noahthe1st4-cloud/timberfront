@@ -40,5 +40,5 @@ export function bakeCharacter(root, parts) {
   if (!low) return; root.updateMatrixWorld(true); const geos = [], gone = [];
   root.traverse(o => { if (!o.isMesh || (!usable(o) && !(parts.includes(o)))) return; let p = o; while (p && !parts.includes(p)) p = p.parent; if (!p) return; for (let q = o; q !== p; q = q.parent) if (!q.visible) return; const m = new THREE.Matrix4(); for (let q = o; q !== p; q = q.parent) { q.updateMatrix(); m.premultiply(q.matrix); } geos.push(prepared(o, m, parts.indexOf(p))); gone.push(o); });
   for (const o of gone) if (parts.includes(o)) o.layers.mask = 0; else o.removeFromParent();
-  const mesh = new THREE.SkinnedMesh(mergeGeometries(geos), atlas()), sk = new PartSkeleton(parts, parts.map(() => new THREE.Matrix4())); sk.top = root; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.7); root.add(mesh); root.updateMatrixWorld(true); mesh.bind(sk, mesh.matrixWorld); return mesh;
+  const mesh = new THREE.SkinnedMesh(mergeGeometries(geos), atlas()), sk = new PartSkeleton(parts, parts.map(() => new THREE.Matrix4())); sk.top = root; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .5, 0), 1.9); root.add(mesh); root.updateMatrixWorld(true); mesh.bind(sk, mesh.matrixWorld); return mesh;
 }

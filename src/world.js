@@ -1,366 +1,219 @@
-// The battlefield: a giant fallen hollow log between two trench lines.
+// The battlefield: an original low-poly forest made for climbing, with a lodge for each team and tree platforms joined by bridges.
+// Everything solid is a simple shape with a known distance to it, so hands, bodies and bullets all agree on where surfaces are.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
 import { material, mergeStatic } from './quality.js';
 
-export const BOUND = { x: 44, z: 72 };
-const LOG = { cy: 3, ri: 6, ro: 6.9, half: 24 };
+export const BOUND = { x: 38, z: 53 };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-
-let seed = 7;
+let seed = 11;
 export const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const n2 = (x, z) => Math.sin(x * .21 + 1.3) * Math.cos(z * .17) + .5 * Math.sin(x * .47 + z * .39);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
-// ---------- terrain ----------
-// Distance outside a trench rectangle; 0 means inside it.
-const TRENCH = [[-32, 32, 32, 34.6], [-32, 32, -34.6, -32], [-23, -20.6, 14, 33], [20.6, 23, -33, -14], [15, 17.4, 33, 46], [-17.4, -15, -46, -33]];
-function trench(x, z) {
-  let m = 9;
-  for (const [a, b, c, d] of TRENCH) m = Math.min(m, Math.hypot(Math.max(a - x, 0, x - b), Math.max(c - z, 0, z - d)));
-  return 1 - smooth(0, 1.1, m);
-}
+// ---------- ground ----------
 export function height(x, z) {
-  const flat = Math.max(1 - smooth(8, 13, Math.abs(x)) * 1, 1 - smooth(0, 6, Math.abs(Math.abs(z) - 60) - 7)); // log and bases sit level
-  const inLog = Math.abs(z) < 32 ? 1 - smooth(8, 13, Math.abs(x)) : 0;
-  const inBase = Math.abs(x) < 16 ? 1 - smooth(0, 6, Math.abs(Math.abs(z) - 60) - 7) : 0;
-  const k = 1 - Math.max(inLog, inBase, 0 * flat);
-  const edge = smooth(BOUND.x - 2, BOUND.x + 26, Math.abs(x)) + smooth(BOUND.z - 1, BOUND.z + 26, Math.abs(z));
-  return n2(x, z) * .55 * k - trench(x, z) * 1.45 + edge * 13;
+  const ax = Math.abs(x), az = Math.abs(z), k = (ax < 20 ? smooth(33, 38, az) * (1 - smooth(9, 20, ax)) : 0); // level ground at the lodges
+  const s = z < 0 ? -1 : 1, X = x * s, Z = az; // the same hills for both teams
+  const hills = Math.sin(X * .19 + 1.3) * Math.cos(Z * .16) * .55 + .28 * Math.sin(X * .41 + Z * .33);
+  return hills * (1 - k) * smooth(0, 5, Z + 2) + (smooth(BOUND.x - 1, BOUND.x + 17, ax) + smooth(BOUND.z - 1, BOUND.z + 17, az)) * 12;
 }
 
-// ---------- log ----------
-const DOORS = [{ side: 1, z: -12 }, { side: -1, z: 12 }];
-function logHole(x, y, z) {
-  if (Math.abs(z) > LOG.half - .7 - .6 * Math.sin(Math.atan2(y - LOG.cy, x) * 7)) return true; // splintered ends
-  for (const d of DOORS) if (x * d.side > 0 && y < 5) {
-    if (Math.abs(z - d.z) < 2.7 * Math.sqrt(Math.max(0, 1 - (y / 5) ** 2)) + .12 * Math.sin(y * 9)) return true;
-  }
-  if (y > 6.5) for (const [hx, hz, r] of [[.5, 0, 2.3], [-1.5, -17, 1.5], [1.5, 17, 1.5]])
-    if (Math.hypot(x - hx, z - hz) < r + .2 * Math.sin(Math.atan2(x - hx, z - hz) * 6)) return true;
-  return false;
+// ---------- solid shapes ----------
+const CELL = 4, REACH = 1.2, NONE = [], grid = new Map(), key = (x, z) => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
+function put(s, x0, x1, z0, z1) { for (let i = Math.floor((x0 - REACH) / CELL); i <= Math.floor((x1 + REACH) / CELL); i++) for (let j = Math.floor((z0 - REACH) / CELL); j <= Math.floor((z1 + REACH) / CELL); j++) { const k = (i + 512) * 1024 + j + 512; grid.has(k) ? grid.get(k).push(s) : grid.set(k, [s]); } }
+/** A rounded beam from a to b whose thickness can change along it: trunks, branches, logs, rocks. */
+function addBeam(a, b, ra, rb = ra) { const d = b.clone().sub(a), r = Math.max(ra, rb); put({ a, d, l: d.lengthSq() || 1, ra, rb }, Math.min(a.x, b.x) - r, Math.max(a.x, b.x) + r, Math.min(a.z, b.z) - r, Math.max(a.z, b.z) + r); }
+function addBlock(c, h, q) { const m = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q || new THREE.Quaternion())), e = m.elements, w = i => Math.abs(e[i]) * h.x + Math.abs(e[i + 3]) * h.y + Math.abs(e[i + 6]) * h.z; put({ c, h, e: q ? e : null }, c.x - w(0), c.x + w(0), c.z - w(2), c.z + w(2)); }
+const addBox = (x0, x1, y0, y1, z0, z1) => addBlock(V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), V((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2));
+/** How far a point is from the nearest surface (negative inside). Never reports more than REACH. */
+export function distAt(x, y, z) {
+  let d = y > 30 ? REACH : Math.min(REACH, (y - height(x, z)) * .82);
+  for (const s of grid.get(key(x, z)) || NONE) {
+    let t;
+    if (s.c) {
+      let X = x - s.c.x, Y = y - s.c.y, Z = z - s.c.z; const e = s.e; if (e) { const u = X, v = Y, w = Z; X = e[0] * u + e[1] * v + e[2] * w; Y = e[3] * u + e[4] * v + e[5] * w; Z = e[6] * u + e[7] * v + e[8] * w; }
+      X = Math.abs(X) - s.h.x; Y = Math.abs(Y) - s.h.y; Z = Math.abs(Z) - s.h.z; t = Math.min(Math.max(X, Y, Z), 0); X = Math.max(X, 0); Y = Math.max(Y, 0); Z = Math.max(Z, 0); t += Math.sqrt(X * X + Y * Y + Z * Z);
+    } else { const X = x - s.a.x, Y = y - s.a.y, Z = z - s.a.z, k = clamp((X * s.d.x + Y * s.d.y + Z * s.d.z) / s.l, 0, 1), u = X - s.d.x * k, v = Y - s.d.y * k, w = Z - s.d.z * k; t = Math.sqrt(u * u + v * v + w * w) - s.ra - (s.rb - s.ra) * k; }
+    if (t < d) d = t;
+  } return d;
 }
-const inLogWood = (x, y, z) => {
-  if (Math.abs(z) > LOG.half) return false;
-  const r = Math.hypot(x, y - LOG.cy);
-  return r > LOG.ri && r < LOG.ro && !logHole(x, y, z);
-};
-
-// ---------- colliders ----------
-const boxes = [], cyls = [], plats = [];
-const addBox = (x0, x1, y0, y1, z0, z1, o = {}) => boxes.push({ x0, x1, y0, y1, z0, z1, ...o });
-// platform with a (possibly sloped) top
-const addPlat = (x0, x1, z0, z1, h, th = .2) => plats.push({ x0, x1, z0, z1, h, th });
-
-export function floorAt(x, z, feet) {
-  let best = height(x, z); const lim = feet + .55;
-  for (const p of plats) if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) { const h = p.h(x, z); if (h <= lim && h > best) best = h; }
-  for (const b of boxes) if (!b.soft && x > b.x0 - .1 && x < b.x1 + .1 && z > b.z0 - .1 && z < b.z1 + .1 && b.y1 <= lim && b.y1 > best) best = b.y1;
-  if (Math.abs(x) < 5.4 && Math.abs(z) < LOG.half) {
-    const h = LOG.cy + Math.sqrt(LOG.ro ** 2 - x * x); if (h <= lim + .3 && h > best && !logHole(x, h, z)) best = h;
-  }
-  return best;
-}
-export function collide(p, r = .34, tall = 1.7) {
-  for (let it = 0; it < 2; it++) {
-    for (const b of boxes) {
-      if (p.y + .5 >= b.y1 || p.y + tall <= b.y0) continue;
-      const cx = Math.max(b.x0, Math.min(p.x, b.x1)), cz = Math.max(b.z0, Math.min(p.z, b.z1));
-      let dx = p.x - cx, dz = p.z - cz; const d = Math.hypot(dx, dz);
-      if (d >= r) continue;
-      if (d > 1e-5) { p.x = cx + dx / d * r; p.z = cz + dz / d * r; }
-      else {
-        const e = [p.x - b.x0, b.x1 - p.x, p.z - b.z0, b.z1 - p.z], i = e.indexOf(Math.min(...e));
-        if (i === 0) p.x = b.x0 - r; else if (i === 1) p.x = b.x1 + r; else if (i === 2) p.z = b.z0 - r; else p.z = b.z1 + r;
-      }
-    }
-    for (const c of cyls) {
-      if (p.y > c.y1) continue;
-      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
-      if (d < m && d > 1e-5) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; }
-    }
-  }
-  p.x = Math.max(-BOUND.x, Math.min(BOUND.x, p.x)); p.z = Math.max(-BOUND.z, Math.min(BOUND.z, p.z));
-  return p;
-}
-/** Keep a head from passing through the curved wood of the log. */
-export function logPush(p, was, r) {
-  if (Math.abs(p.z) > LOG.half) return; const d = Math.hypot(p.x, p.y - LOG.cy); if (d < LOG.ri - r || d > LOG.ro + r || d < .01 || logHole(p.x, p.y, p.z)) return;
-  const to = Math.hypot(was.x, was.y - LOG.cy) > (LOG.ri + LOG.ro) / 2 ? LOG.ro + r : LOG.ri - r; p.x *= to / d; p.y = LOG.cy + (p.y - LOG.cy) * to / d;
-}
-/** Is this point in or touching something you could hold on to? Used for VR climbing. */
-export function grabbable(p, m = .14) {
-  if (p.y < height(p.x, p.z) + m) return true;
-  for (const b of boxes) if (!b.soft && p.x > b.x0 - m && p.x < b.x1 + m && p.y > b.y0 - m && p.y < b.y1 + m && p.z > b.z0 - m && p.z < b.z1 + m) return true;
-  for (const c of cyls) if (p.y < c.y1 && Math.hypot(p.x - c.x, p.z - c.z) < c.r + m) return true;
-  for (const q of plats) if (p.x > q.x0 - m && p.x < q.x1 + m && p.z > q.z0 - m && p.z < q.z1 + m && Math.abs(p.y - q.h(p.x, p.z) + q.th / 2) < q.th / 2 + m) return true;
-  if (Math.abs(p.z) < LOG.half) { const r = Math.hypot(p.x, p.y - LOG.cy); if (r > LOG.ri - m && r < LOG.ro + m && !logHole(p.x, p.y, p.z)) return true; }
-  return false;
-}
-/** First thing a bullet hits in the world: distance t (max if nothing). */
-export function rayWorld(o, d, max = 130) {
-  let t = max;
-  for (const b of boxes) {
-    if (b.soft) continue;
-    let a = 0, z = t, ok = true;
-    for (const [oo, dd, lo, hi] of [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]]) {
-      if (Math.abs(dd) < 1e-7) { if (oo < lo || oo > hi) { ok = false; break; } continue; }
-      let p = (lo - oo) / dd, q = (hi - oo) / dd; if (p > q) [p, q] = [q, p];
-      a = Math.max(a, p); z = Math.min(z, q); if (a > z) { ok = false; break; }
-    }
-    if (ok && a < t) t = a;
-  }
-  for (const c of cyls) {
-    const ox = o.x - c.x, oz = o.z - c.z, A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - c.r * c.r, D = B * B - A * C;
-    if (D < 0 || A < 1e-8) continue;
-    const q = (-B - Math.sqrt(D)) / A; if (q > 0 && q < t && o.y + d.y * q < c.y1) t = q;
-  }
-  const solid = s => {
-    const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
-    if (y < 14 && y < height(x, z)) return true;
-    if (Math.abs(x) < 7 && y < 10 && inLogWood(x, y, z)) return true;
-    for (const p of plats) if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) { const h = p.h(x, z); if (y < h && y > h - p.th - .05) return true; }
-    return false;
-  };
-  for (let s = .2; s < t; s += .22) if (solid(s)) { let a = s - .22, b = s; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; solid(m) ? b = m : a = m; } return a; }
-  return t;
-}
+export const dist = p => distAt(p.x, p.y, p.z);
+export function normalAt(p, out = V(0, 0, 0)) { const e = .006, { x, y, z } = p, a = distAt(x + e, y - e, z - e), b = distAt(x - e, y - e, z + e), c = distAt(x - e, y + e, z - e), d = distAt(x + e, y + e, z + e); out.set(a - b - c + d, -a - b + c + d, -a + b - c + d); return out.lengthSq() < 1e-12 ? out.set(0, 1, 0) : out.normalize(); }
+/** First thing hit in the world along a ray: distance (max if nothing). */
+export function rayWorld(o, d, max = 130) { let t = 0; for (let i = 0; i < 600 && t < max; i++) { const k = distAt(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t); if (k < .006) return Math.max(0, t + Math.min(0, k)); t += Math.max(k, .01); } return Math.min(t, max); }
+/** Height of whatever you would land on below this point. */
+export function floorAt(x, z, y) { let a = y + .3; const g = height(x, z); for (let i = 0; i < 200 && a > g; i++) { const k = distAt(x, a, z); if (k < .008) return a - k; a -= Math.max(k, .01); } return g; }
 
 // ---------- gameplay places ----------
-export const RACK = [V(0, 0, 63.4), V(0, 0, -63.4)];
-export const spawnPoint = team => { const s = team ? -1 : 1; return V((Math.random() - .5) * 9, .1, s * (57.5 + Math.random() * 3)); };
-// Routes from team 0's base (+z) to team 1's base; team 1 walks them backwards.
-export const LANES = [
-  [[0, 50], [0, 38], [0, 28], [0, 18], [1, 6], [-1, -6], [0, -18], [0, -28], [0, -38], [0, -50]],
-  [[-10, 50], [-22, 40], [-22, 30], [-22, 20], [-14, 12], [-3, 12], [0, 0], [4, -12], [14, -12], [22, -20], [20, -40], [8, -50]],
-  [[12, 50], [28, 42], [32, 28], [30, 10], [32, -8], [28, -24], [26, -42], [10, -50]],
-  [[-12, 50], [-28, 42], [-32, 26], [-30, 8], [-32, -10], [-28, -28], [-24, -42], [-10, -50]],
-  [[8, 48], [11, 28], [8.1, 23.5], [8.1, 14], [8.1, 5], [3.4, 4], [-3.2, 3], [-3.4, -4], [-8.1, -5], [-8.1, -14], [-8.1, -23.5], [-11, -30], [-8, -50]],
+// The room you load into: go through a doorway to pick a side. It floats far above the forest.
+export const LOBBY = { y: 120, start: V(0, 120, 2.9), door: -5.3, dolls: [V(-3.2, 120, -7.1), V(3.2, 120, -7.1)] };
+export const BASE = 39, RACK_Z = 48.4;
+export const RACK = [V(0, 0, RACK_Z), V(0, 0, -RACK_Z)];
+export const spawnPoint = team => { const s = team ? -1 : 1; return V((Math.random() - .5) * 8, .1, s * (42 + Math.random() * 3)); };
+// Tree platforms: x, z, height of the top, half size, trunk thickness. The second half mirrors the first.
+const TOWERS = [[0, 0, 5, 4, 1.25], [17, 14, 4, 2.6, .62], [-17, 14, 6.2, 2.6, .62], [-17, -14, 4, 2.6, .62], [17, -14, 6.2, 2.6, .62]];
+const SPANS = [[V(3.7, 5, 3.1), V(14.7, 4, 12.2)], [V(-3.7, 5, 3.1), V(-14.7, 6.2, 12.2)], [V(-3.7, 5, -3.1), V(-14.7, 4, -12.2)], [V(3.7, 5, -3.1), V(14.7, 6.2, -12.2)]];
+// Bot routes for team 0 (+z to -z). Team 1 uses them turned around. Third value: a height to climb to there.
+export const ROUTES = [
+  [[0, 36], [2, 28], [-2, 20], [5.6, 9], [6.5, 1], [5.6, -9], [-2, -18], [1, -27], [0, -37]],
+  [[-8, 36], [-22, 29], [-26, 18], [-27, 3], [-25, -12], [-17, -25], [-6, -36]],
+  [[8, 36], [22, 29], [27, 18], [26, 3], [25, -12], [17, -25], [6, -36]],
+  [[3, 36], [12, 27], [17, 18.5], [17, 17.2, 4], [18.6, 13.4, 0, 4], [14.7, 12.2, 0, 4], [3.6, 3, 0, 5], [2.9, 0, 0, 5], [3.6, -3, 0, 5], [14.7, -12.2, 0, 6.2], [18.8, -15, 0, 6.2], [18, -21], [6, -36]],
+  [[0, 36], [-1, 22], [0, 6.4], [0, 4.75, 5], [-2.8, 1.8, 0, 5], [-3.6, -3, 0, 5], [-14.7, -12.2, 0, 4], [-18.6, -15, 0, 4], [-18, -21], [-6, -36]],
 ];
+export const routePoint = (r, i, team) => { const w = ROUTES[r][i], s = team ? -1 : 1; return { x: w[0] * s, z: w[1] * s, climb: w[2] || 0, y: w[3] || 0 }; };
+const nearRoute = (x, z) => { let m = 99; for (const r of ROUTES) for (let i = 1; i < r.length; i++) for (const s of [1, -1]) { const [ax, az] = r[i - 1], [bx, bz] = r[i], dx = bx - ax, dz = bz - az, k = clamp(((x * s - ax) * dx + (z * s - az) * dz) / (dx * dx + dz * dz), 0, 1); m = Math.min(m, Math.hypot(x * s - ax - dx * k, z * s - az - dz * k)); } return m; };
 
 // ---------- building it ----------
 const canvasTex = (w, h, draw, srgb = true) => {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 };
-function needleTexture() {
-  return canvasTex(256, 256, (g) => {
-    g.lineCap = 'round';
-    const twig = (x, y, a, len, dep) => {
-      const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
-      g.strokeStyle = '#3b2b1c'; g.lineWidth = dep * 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke();
-      for (let i = 0; i < len * 1.5; i++) {
-        const t = rnd(), px = x + (ex - x) * t, py = y + (ey - y) * t, s = rnd() < .5 ? 1 : -1, na = a + s * (.5 + rnd() * .5), nl = 9 + rnd() * 11;
-        g.strokeStyle = `hsl(${88 + rnd() * 34},${22 + rnd() * 22}%,${15 + rnd() * 20}%)`; g.lineWidth = 1.7;
-        g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(na) * nl, py + Math.sin(na) * nl); g.stroke();
-      }
-      if (dep > 1) for (let i = 1; i < 7; i++) { const t = i / 7, l = len * .48 * (1.1 - t); twig(x + (ex - x) * t, y + (ey - y) * t, a + .75, l, dep - 1); twig(x + (ex - x) * t, y + (ey - y) * t, a - .75, l, dep - 1); }
-    };
-    twig(128, 250, -Math.PI / 2, 226, 3);
-  });
-}
-function branchGeometry(h, bare) {
-  const pos = [], uv = [], nor = [], idx = []; const m = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = V(0, 0, 0);
-  const layers = bare ? 9 : 15;
-  for (let l = 0; l < layers; l++) {
-    const t = l / layers, y = h * (bare ? .42 : .24) + t * h * (bare ? .56 : .77), len = (1 - t) * h * .27 + .7, n = l > layers - 3 ? 4 : bare ? 4 : 6;
-    for (let i = 0; i < n; i++) {
-      const L = len * (.75 + rnd() * .5);
-      e.set(-.32 + t * .75 + (rnd() - .5) * .25, i / n * 6.283 + l * 1.1 + rnd() * .5, (rnd() - .5) * .7); m.makeRotationFromEuler(e);
-      const b = pos.length / 3, w = L * .5;
-      for (const [x, yy, z, u, q] of [[-w, 0, 0, 0, 0], [w, 0, 0, 1, 0], [w, -.1 * L, -L, 1, 1], [-w, -.1 * L, -L, 0, 1]]) {
-        v.set(x, yy, z).applyMatrix4(m); pos.push(v.x, v.y + y, v.z); uv.push(u, q);
-        v.set(v.x * .5, .8, v.z * .5).normalize(); nor.push(v.x, v.y, v.z);
-      }
-      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-    }
+function buildLobby(plankBox, scene, low) {
+  const y = LOBBY.y, H = y + 3.6, wall = (a, b, c, d, e = y, f = H) => plankBox(a, b, e, f, c, d);
+  wall(-6.2, 6.2, -9, 5.4, y - .2, y); wall(-6.2, 6.2, -9, 5.4, H, H + .15);
+  wall(-6.2, -6, -5, 5.2); wall(6, 6.2, -5, 5.2); wall(-6.2, 6.2, 5.2, 5.4);
+  wall(-6.2, -4.6, -5.2, -5); wall(-1.8, 1.8, -5.2, -5); wall(4.6, 6.2, -5.2, -5); // front wall with two doorways
+  for (const s of [1, -1]) {
+    const X = (a, b) => s > 0 ? [a, b] : [-b, -a]; wall(...X(1.8, 4.6), -5.2, -5, y + 2.6); wall(...X(1.7, 1.8), -8.6, -5.2); wall(...X(4.6, 4.7), -8.6, -5.2); wall(...X(1.7, 4.7), -8.8, -8.6);
+    const glow = new THREE.MeshBasicMaterial({ color: s > 0 ? 0xff9a62 : 0x7fc3ea });
+    for (const [w, h, px, py] of [[.07, 2.6, 1.84, 1.3], [.07, 2.6, 4.56, 1.3], [2.8, .07, 3.2, 2.57]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, .26), glow); m.position.set(px * s, y + py, -5.1); scene.add(m); }
+    if (!low) { const p = new THREE.PointLight(s > 0 ? 0xffa970 : 0x8fcdf0, 16, 7, 1.6); p.position.set(3.2 * s, y + 3, -6.2); scene.add(p); }
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); return g;
-}
-/** The hollow log mesh: inner and outer skins, joined wherever there is a hole. */
-function logGeometry(which) {
-  const NA = 96, NZ = 132, pos = [], uv = [], idx = [], keep = [];
-  const wob = (a, z) => .16 * Math.sin(a * 5 + z * .3) + .1 * Math.sin(a * 13 - z * .8) + .07 * Math.sin(z * 2.1 + a * 3);
-  const pt = (i, j, r) => { const a = i / NA * 6.28318, z = -LOG.half + j / NZ * 2 * LOG.half, R = r + (r > LOG.ri ? wob(a, z) : wob(a, z) * .7 - .1); return [Math.sin(a) * R, LOG.cy + Math.cos(a) * R, z]; };
-  for (let j = 0; j < NZ; j++) for (let i = 0; i < NA; i++) { const [x, y, z] = pt(i + .5, j + .5, 6.45); keep[j * NA + i] = !logHole(x, y, z); }
-  const K = (i, j) => j >= 0 && j < NZ && keep[j * NA + (i + NA) % NA];
-  const quad = (a, b, c, d, ua) => { const n = pos.length / 3; pos.push(...a, ...b, ...c, ...d); uv.push(...ua); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
-  if (which !== 'rim') { // shared vertices so shading is smooth
-    const r = which === 'in' ? LOG.ri : LOG.ro;
-    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NA; i++) { pos.push(...pt(i, j, r)); uv.push(i / NA * 10, j / NZ * 11); }
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NA; i++) if (K(i, j)) {
-      const a = j * (NA + 1) + i, b = a + 1, c = b + NA + 1, d = a + NA + 1;
-      which === 'in' ? idx.push(a, b, c, a, c, d) : idx.push(a, c, b, a, d, c);
-    }
-  } else for (let j = 0; j < NZ; j++) for (let i = 0; i < NA; i++) if (K(i, j)) {
-    const e = (i0, j0, i1, j1) => quad(pt(i0, j0, LOG.ri), pt(i1, j1, LOG.ri), pt(i1, j1, LOG.ro), pt(i0, j0, LOG.ro), [0, 0, .3, 0, .3, .5, 0, .5]);
-    if (!K(i - 1, j)) e(i, j, i, j + 1); if (!K(i + 1, j)) e(i + 1, j + 1, i + 1, j);
-    if (!K(i, j - 1)) e(i + 1, j, i, j); if (!K(i, j + 1)) e(i, j + 1, i + 1, j + 1);
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  for (const z of [-3, 0, 3]) plankBox(-6, 6, H - .22, H, z - .1, z + .1, false); // roof beams
+  for (const s of [1, -1]) plankBox(s > 0 ? 5.3 : -5.9, s > 0 ? 5.9 : -5.3, y + .42, y + .5, -2.5, 3.5, false); // benches
 }
 
-export async function buildWorld(scene, low, onProgress = () => {}) {
+export async function buildWorld(scene, low) {
   const TL = new THREE.TextureLoader(), A = new URL('../assets/', import.meta.url).href;
-  const tex = async (id, rx, ry, color, o = {}) => {
+  const tex = async (id, rx, ry, o = {}) => {
     const [map, normalMap] = await Promise.all([TL.loadAsync(`${A}tex/${id}_diff.jpg`), low ? null : TL.loadAsync(`${A}tex/${id}_nor.jpg`)]);
     for (const t of [map, normalMap]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8; }
-    map.colorSpace = THREE.SRGBColorSpace; onProgress();
-    return material({ map, normalMap, color, roughness: .95, ...o });
+    map.colorSpace = THREE.SRGBColorSpace; return material({ map, normalMap, roughness: .95, ...o });
   };
-  const [ground, barkOut, barkIn, plank, sack, rock] = await Promise.all([
-    tex('forest_leaves_02', 44, 44, 0xffffff, { vertexColors: true }), tex('pine_bark', 1, 1, 0xd8b48c), tex('bark_brown_02', .7, .5, 0xffb070, { side: THREE.DoubleSide }),
-    tex('weathered_planks', 1, 1, 0xc9b193), tex('hessian_230', 1, 1, 0xc7b48a), tex('mossy_rock', 2, 2, 0xffffff)]);
-  plank.color.setRGB(1.55, 1.42, 1.25); sack.color.setRGB(2.5, 2.25, 1.75);
-  if (low) barkIn.color.setRGB(.62, .33, .17);
+  const [ground, bark, plank, rock] = await Promise.all([tex('forest_leaves_02', 44, 44, { vertexColors: true }), tex('pine_bark', 1, 1), tex('weathered_planks', 1, 1), tex('mossy_rock', 1.5, 1.5)]);
+  plank.color.setRGB(1.6, 1.42, 1.18); bark.color.setRGB(1.35, 1.12, .92); rock.color.setRGB(1.15, 1.2, 1.15);
   const shadow = (m, c = true, r = true) => { m.castShadow = c; m.receiveShadow = r; scene.add(m); return m; };
 
-  // sky + light
-  scene.fog = new THREE.FogExp2(0xc9b497, .0125);
-  const sun = V(-38, 46, 30);
+  // sky and light
+  scene.fog = new THREE.FogExp2(0xbfd0c4, .0115); const sun = V(-34, 50, 24);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { s: { value: sun.clone().normalize() } },
     vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;uniform vec3 s;
       float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
-      void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(vec3(.60,.46,.32),vec3(.20,.31,.42),pow(y,.55));
-      vec2 q=v.xz/(y+.12)*1.6;float f=n(q)*.5+n(q*2.1)*.3+n(q*4.3)*.2;c=mix(c,vec3(.72,.60,.47),smoothstep(.45,.8,f)*smoothstep(.02,.3,y)*.75);
-      float k=max(dot(v,s),0.);c+=vec3(1.,.72,.4)*(pow(k,6.)*.22+pow(k,300.)*2.);gl_FragColor=vec4(c,1.);
+      void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(vec3(.52,.63,.56),vec3(.16,.38,.62),pow(y,.5));
+      vec2 q=v.xz/(y+.15)*1.3;float f=n(q)*.6+n(q*2.3)*.4;c=mix(c,vec3(.93,.92,.86),smoothstep(.52,.72,f)*smoothstep(.04,.3,y)*.8);
+      float k=max(dot(v,s),0.);c+=vec3(1.,.85,.6)*(pow(k,8.)*.15+pow(k,400.)*2.);gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }` }));
-  scene.add(sky);
-  scene.add(new THREE.HemisphereLight(0xdbe2ec, 0x7a6147, 1.75));
-  const dl = new THREE.DirectionalLight(0xffd6a0, 3.4); dl.position.copy(sun); scene.add(dl, dl.target);
+  scene.add(sky); scene.add(new THREE.HemisphereLight(0xe4f1f5, 0x6d6a45, 2.1));
+  const dl = new THREE.DirectionalLight(0xffe2b4, 3); dl.position.copy(sun); scene.add(dl, dl.target);
   if (!low) { dl.castShadow = true; dl.shadow.mapSize.set(2048, 2048); const s = dl.shadow.camera; s.left = s.bottom = -34; s.right = s.top = 34; s.far = 170; dl.shadow.bias = -.0006; dl.shadow.normalBias = .05; }
 
-  // ground
-  const gg = new THREE.PlaneGeometry(200, 240, low ? 160 : 260, low ? 190 : 320); gg.rotateX(-Math.PI / 2);
-  const gp = gg.attributes.position, col = new Float32Array(gp.count * 3);
-  for (let i = 0; i < gp.count; i++) {
-    const x = gp.getX(i), z = gp.getZ(i), t = trench(x, z); gp.setY(i, height(x, z));
-    const c = (.92 + .2 * n2(x * 2, z * 2)) * (1 - t * .5) * (low && Math.abs(x) < 6 && Math.abs(z) < 23 ? .55 : 1); col[i * 3] = c * 1.05; col[i * 3 + 1] = c * (1 - t * .12); col[i * 3 + 2] = c * (.9 - t * .2);
+  // wood that is cut into planks: one geometry each so the grain keeps its size
+  const board = (c, h, q) => {
+    const w = h.x * 2, t = h.y * 2, d = h.z * 2, g = new THREE.BoxGeometry(w, t, d), u = g.attributes.uv, dims = [[d, t], [d, t], [w, d], [w, d], [w, t], [w, t]];
+    for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) u.setXY(f * 4 + i, u.getX(f * 4 + i) * dims[f][0] * .5, u.getY(f * 4 + i) * dims[f][1] * .5);
+    const m = shadow(new THREE.Mesh(g, plank)); m.position.copy(c); if (q) m.quaternion.copy(q); return m;
+  };
+  const plankBox = (x0, x1, y0, y1, z0, z1, solid = true) => { if (solid) addBox(x0, x1, y0, y1, z0, z1); return board(V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), V((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)); };
+  const beamMesh = (a, b, ra, rb, m = bark, sides = 9) => {
+    const L = a.distanceTo(b), g = new THREE.CylinderGeometry(rb * 1.02, ra * 1.02, L, sides, Math.max(1, Math.round(L / 3))), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * Math.max(1, Math.round(ra * 4)), u.getY(i) * L * .45);
+    const o = shadow(new THREE.Mesh(g, m)); o.position.copy(a).add(b).multiplyScalar(.5); o.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); return o;
+  };
+  const beam = (a, b, ra, rb = ra, m, sides) => { addBeam(a, b, ra, rb); return beamMesh(a, b, ra, rb, m, sides); };
+
+  // trees: thick trunks and branches you can hold, leaves you can pass through
+  const leaves = [], AUTUMN = [0x5f8a3c, 0x78a043, 0x4c7a3a, 0xa9a33c, 0xd08a32, 0x6f9a48];
+  const tuft = (x, y, z, r) => { const c = new THREE.Color(AUTUMN[rnd() * AUTUMN.length | 0]); c.offsetHSL((rnd() - .5) * .02, 0, (rnd() - .5) * .07); leaves.push([x, y, z, r, rnd() * 6, c]); };
+  const crown = (x, y, z, r) => { tuft(x, y, z, r); for (let i = 0; i < 4; i++) { const a = i * 1.57 + rnd(); tuft(x + Math.cos(a) * r * .75, y - r * (.15 + rnd() * .3), z + Math.sin(a) * r * .75, r * (.6 + rnd() * .25)); } };
+  const tree = (x, z, r, h, branches, solid = true) => {
+    const g = height(x, z), mk = solid ? beam : beamMesh, a = V(x, g - .4, z), lean = solid ? 0 : (rnd() - .5) * .8, b = V(x + lean, g + h, z + lean); mk(a, b, r, r * .55, bark, solid ? 10 : 6);
+    if (solid) for (let i = 0; i < 5; i++) { const t = i * 1.257 + rnd() * .5; beam(V(x + Math.cos(t) * r * .5, g + r * 1.1, z + Math.sin(t) * r * .5), V(x + Math.cos(t) * r * 2, g - .12, z + Math.sin(t) * r * 2), r * .42, r * .2, bark, 6); }
+    crown(b.x, b.y + .4, b.z, 2.3 + rnd() * .9);
+    for (let i = 0; i < branches; i++) { const t = i * 2.4 + rnd() * .8, y = g + 2.4 + i * (h - 5) / Math.max(1, branches), L = 1.9 + rnd() * 1.5, k = 1 - (y - g) / h * .45, e = V(x + Math.cos(t) * L, y + .5 + rnd() * .5, z + Math.sin(t) * L); beam(V(x, y, z), e, .24 * k + .04, .12, bark, 7); tuft(e.x, Math.max(e.y + .45, g + 4.2), e.z, .75 + rnd() * .5); }
+  };
+
+  // platforms around the big trees, each with a wall of planks to climb
+  for (const [x, z, h, w, r] of TOWERS) {
+    const s = z < 0 ? -1 : 1, sides = x || z ? [s] : [1, -1]; addBox(x - w, x + w, h - .2, h, z - w, z + w); const n = Math.round(w * 2 / .5);
+    for (let i = 0; i < n; i++) board(V(x - w + (i + .5) * w * 2 / n, h - .06, z), V(w / n * .94, .06, w)); for (const k of [-.6, .6]) board(V(x, h - .16, z + k * w), V(w * .98, .05, .1));
+    for (const k of sides) { const f = z + k * (w - .1); addBox(x - 1.3, x + 1.3, -.6, h, f - .1, f + .1); for (let i = 0; i < 6; i++) board(V(x - 1.3 + (i + .5) * .4333, (h - .6) / 2 - rnd() * .05, f), V(.2, (h + .55) / 2, .09)); for (let y = .7; y < h - .3; y += .9) plankBox(x - 1.25, x + 1.25, y - .06, y + .06, f - .12, f + .12, false); }
+    for (const a of [-1, 1]) for (const b of [-1, 1]) beam(V(x + a * (w - .2), -1, z + b * (w - .2)), V(x + a * (w - .2), h + .75, z + b * (w - .2)), .13, .11, bark, 7);
+    for (const a of [-1, 1]) if (!(x && Math.sign(x) !== a && w < 4)) { plankBox(x + a * (w - .06) - .05, x + a * (w - .06) + .05, h + .42, h + .56, z - w + (w > 3 ? 2.6 : .2), z + w - (w > 3 ? 2.6 : .2)); }
+    tree(x, z, r, h + (w > 3 ? 13 : 8), 0); for (let i = 0; i < 4; i++) { const t = i * 1.57 + .8, y = h + 2.3 + i * .9, e = V(x + Math.cos(t) * (w > 3 ? 4 : 2.6), y + .6, z + Math.sin(t) * (w > 3 ? 4 : 2.6)); beam(V(x, y, z), e, .24, .12, bark, 7); tuft(e.x, e.y + .7, e.z, 1.1); }
   }
+  for (const [a, b] of SPANS) { // plank bridges with rope rails
+    const d = b.clone().sub(a), L = d.length(), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(V(0, 0, 0), d, V(0, 1, 0))), at = (x, y, t) => V(x, y, 0).applyQuaternion(q).add(a).addScaledVector(d, t);
+    addBlock(at(0, -.08, .5), V(.95, .08, L / 2 + .2), q); const n = Math.round(L / .42); for (let i = 0; i < n; i++) board(at(0, -.06, (i + .5) / n), V(.95 - rnd() * .06, .05, L / n * .45), q);
+    for (const s of [-1, 1]) { beam(at(s * .98, .5, 0), at(s * .98, .5, 1), .045, .045, plank, 6); for (const t of [.02, .34, .66, .98]) beam(at(s * .96, -.1, t), at(s * .96, .55, t), .055, .055, bark, 6); }
+  }
+
+  // the rest of the forest is mirrored so neither side has an advantage
+  const spots = [], free = (x, z, r, route) => nearRoute(x, z) > route && !spots.some(s => Math.hypot(s[0] - x, s[1] - z) < s[2] + r) && !TOWERS.some(t => Math.abs(t[0] - x) < t[3] + r + .6 && Math.abs(t[1] - z) < t[3] + r + .6) && !(Math.abs(x) < 11 && Math.abs(z) > 34);
+  const both = (x, z, r, f) => { spots.push([x, z, r], [-x, -z, r]); f(x, z, 1); f(-x, -z, -1); };
+  for (let i = 0, n = 0; i < 900 && n < 17; i++) { const x = (rnd() * 2 - 1) * 35, z = rnd() * 49; if (!free(x, z, 2.6, 2) || Math.hypot(x, z) < 6) continue; n++; const r = .42 + rnd() * .24, h = 11 + rnd() * 4, b = 3 + (rnd() * 3 | 0); both(x, z, 2.6, (a, c) => tree(a, c, r, h, b)); }
+  const rg = new THREE.IcosahedronGeometry(1, 1);
+  for (let i = 0, n = 0; i < 500 && n < 12; i++) { const x = (rnd() * 2 - 1) * 34, z = rnd() * 40, r = .5 + rnd() * .7; if (!free(x, z, r + .5, r + .9)) continue; n++; const t = rnd() * 6; both(x, z, r + .5, (a, c, s) => { const y = height(a, c) + r * .25; addBeam(V(a, y, c), V(a, y, c), r * .95); const m = shadow(new THREE.Mesh(rg, rock)); m.position.set(a, y, c); m.scale.setScalar(r); m.rotation.set(t, t * s, 0); }); }
+  for (const [x, z, a, L, r] of [[-9, 14, .5, 5, .5], [10, 22, 2.2, 5.5, .55], [-14, 24, 1.2, 4, .42], [30, 9, 1.4, 5, .5], [-31, 24, .3, 4.5, .45], [-8, 5, 1.9, 3.4, .42]]) both(x, z, 2.6, (X, Z, s) => { const d = V(Math.cos(a) * s * L / 2, 0, Math.sin(a) * s * L / 2), y = r * .7, p = V(X - d.x, height(X - d.x, Z - d.z) + y, Z - d.z), q = V(X + d.x, height(X + d.x, Z + d.z) + y, Z + d.z); beam(p, q, r, r * .82, bark, 10); });
+  for (const [x, z] of [[4, 31], [-12, 32], [21, 23], [-20, 6]]) both(x, z, 1.4, (X, Z) => { const g = height(X, Z); beam(V(X, g - .6, Z), V(X, g + .35, Z), .62, .5, bark, 10); }); // stumps
+  for (const [x, z, w] of [[-4.5, 26, 2.2], [7.5, 15, 2.4], [-22, 22, 2.2], [23, 9, 2.2], [-9, 9, 2]]) both(x, z, 1.3, (X, Z) => { const g = height(X, Z); plankBox(X - w / 2, X + w / 2, g - .4, g + .85, Z - .09, Z + .09); for (const k of [-1, 1]) plankBox(X + k * w * .4 - .07, X + k * w * .4 + .07, g - .4, g + 1, Z - .16, Z + .16); }); // low cover
+  for (let i = 0, n = 0; i < 3000 && n < (low ? 95 : 150); i++) { const x = (rnd() * 2 - 1) * 72, z = (rnd() * 2 - 1) * 88; if (Math.abs(x) < BOUND.x + 2 && Math.abs(z) < BOUND.z + 2 || spots.some(s => Math.hypot(s[0] - x, s[1] - z) < 4)) continue; n++; spots.push([x, z, 1]); tree(x, z, .4 + rnd() * .3, 9 + rnd() * 6, 0, false); }
+
+  // ground, darker under the trees
+  const gg = new THREE.PlaneGeometry(176, 208, low ? 130 : 220, low ? 154 : 260); gg.rotateX(-Math.PI / 2); const gp = gg.attributes.position, col = new Float32Array(gp.count * 3), trunks = spots.concat(TOWERS.map(t => [t[0], t[1], 2]));
+  for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), z = gp.getZ(i); gp.setY(i, height(x, z)); let k = 1; for (const s of trunks) { const d = (s[0] - x) ** 2 + (s[1] - z) ** 2; if (d < 9) k = Math.min(k, .55 + d * .05); } const v = k * (1.02 + .06 * Math.sin(x * .7 + z * .4) * Math.cos(z * .6 - x * .2)), p = clamp(1 - nearRoute(x, z) / 1.8, 0, 1) * .5; col[i * 3] = v * (.82 + p * .55); col[i * 3 + 1] = v * (1.12 - p * .1); col[i * 3 + 2] = v * (.62 + p * .2); }
   gg.setAttribute('color', new THREE.BufferAttribute(col, 3)); gg.computeVertexNormals(); shadow(new THREE.Mesh(gg, ground), false);
 
-  // the log
-  for (const [w, m] of [['out', barkOut], ['in', barkIn], ['rim', barkIn]]) shadow(new THREE.Mesh(logGeometry(w), m));
-  for (const s of [1, -1]) { // walls you bump into; bullets use the real curved shape
-    const d = DOORS.find(q => q.side === s).z, a = s > 0 ? 5.3 : -6.8, b = s > 0 ? 6.8 : -5.3;
-    addBox(a, b, -1, 6.5, -23.4, d - 2.1, { soft: 1 }); addBox(a, b, -1, 6.5, d + 2.1, 23.4, { soft: 1 });
-  }
-
-  // wooden boxes: one geometry per plank so the grain keeps its scale
-  const plankBox = (x0, x1, y0, y1, z0, z1, solid = true) => {
-    const w = x1 - x0, h = y1 - y0, d = z1 - z0, g = new THREE.BoxGeometry(w, h, d), u = g.attributes.uv;
-    const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-    for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) u.setXY(f * 4 + i, u.getX(f * 4 + i) * dims[f][0] * .5, u.getY(f * 4 + i) * dims[f][1] * .5);
-    const m = shadow(new THREE.Mesh(g, plank)); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); if (solid) addBox(x0, x1, y0, y1, z0, z1); return m;
-  };
-  // ramps + bridge onto the top, and a gallery inside; mirrored for fairness
-  for (const s of [1, -1]) {
-    const X = (a, b) => s > 0 ? [a, b] : [-b, -a], [rx0, rx1] = X(7.15, 9.1);
-    const rise = (x, z) => Math.min(9.05, Math.max(0, (23 - z * s) / 16 * 9.05));
-    const [rz0, rz1] = s > 0 ? [7, 23] : [-23, -7]; addPlat(rx0, rx1, rz0, rz1, rise, .16);
-    const L = Math.hypot(16, 9.05), n = 30;
-    for (let i = 0; i < n; i++) { const t = (i + .5) / n, b = shadow(new THREE.Mesh(new THREE.BoxGeometry(1.95 + rnd() * .15, .08, L / n * .92), plank)); b.position.set((rx0 + rx1) / 2, t * 9.05 - .04, s * (23 - t * 16)); b.rotation.x = s * Math.atan2(9.05, 16); }
-    const [bx0, bx1] = X(2.6, 9.1), [bz0, bz1] = s > 0 ? [3.2, 7.02] : [-7.02, -3.2];
-    addPlat(bx0, bx1, bz0, bz1, () => 9.62, .16); for (let i = 0; i < 8; i++) plankBox(bx0, bx1, 9.5, 9.62, Math.min(bz0, bz1) + i * .477, Math.min(bz0, bz1) + i * .477 + .44, false);
-    addPlat(rx0, rx1, s > 0 ? 6.9 : -8, s > 0 ? 8 : -6.9, () => 9.3, .1);
-    for (const z of [4, 9, 14]) for (const x of [7.3, 8.95]) { const h = z < 7 ? 9.5 : rise(0, z * s); plankBox(...X(x - .09, x + .09), -.5, h - .1, z * s - .09, z * s + .09, false); cyls.push({ x: x * s, z: z * s, r: .1, y1: h - .3 }); }
-    plankBox(...X(8.95, 9.08), 10.4, 10.55, bz0, bz1, false); for (const z of [bz0 + .1, (bz0 + bz1) / 2, bz1 - .1]) plankBox(...X(8.95, 9.08), 9.6, 10.45, z - .06, z + .06, false);
-    // inner gallery opposite the door
-    const [gx0, gx1] = X(-5.6, -3.2), gz = s > 0 ? [-20, -8] : [8, 20];
-    addPlat(gx0, gx1, gz[0], gz[1], () => 3.4, .16); for (let i = 0; i < 24; i++) plankBox(gx0, gx1, 3.3, 3.4, gz[0] + i * .5, gz[0] + i * .5 + .46, false);
-    const gr = s > 0 ? [-8, -2] : [2, 8]; addPlat(gx0, gx1, gr[0], gr[1], (x, z) => 3.4 * (1 - (s > 0 ? z + 8 : 8 - z) / 6), .14);
-    for (let i = 0; i < 13; i++) { const t = (i + .5) / 13, b = shadow(new THREE.Mesh(new THREE.BoxGeometry(2.35, .08, .48), plank)); b.position.set((gx0 + gx1) / 2, 3.4 * (1 - t) - .04, s > 0 ? -8 + t * 6 : 8 - t * 6); b.rotation.x = (s > 0 ? 1 : -1) * Math.atan2(3.4, 6); }
-    for (const z of [gz[0] + .2, (gz[0] + gz[1]) / 2, gz[1] - .2]) { plankBox(...X(-3.35, -3.2), -.3, 4.3, z - .08, z + .08, false); cyls.push({ x: -3.27 * s, z, r: .1, y1: 4.3 }); }
-    plankBox(...X(-3.33, -3.24), 4.2, 4.32, gz[0], gz[1], false);
-  }
-
-  // team bunkers with the gear rack
+  buildLobby(plankBox, scene, low);
+  // a lodge for each team, sized for apes, with the gear table at the back
   const teamCol = [0x3f6f8f, 0xb8562e];
   for (const s of [1, -1]) {
-    const Z = (a, b) => s > 0 ? [a, b] : [-b, -a];
-    plankBox(-7, 7, 0, 3.5, ...Z(66, 66.3)); plankBox(-7.3, -7, 0, 3.5, ...Z(55, 66.3)); plankBox(7, 7.3, 0, 3.5, ...Z(55, 66.3));
-    plankBox(-7, -3, 0, 1.15, ...Z(54.7, 55)); plankBox(3, 7, 0, 1.15, ...Z(54.7, 55)); addPlat(-7.8, 7.8, ...Z(54.2, 66.8), () => 3.72, .25);
-    plankBox(-7.8, 7.8, 3.5, 3.72, ...Z(54.2, 66.8), false); for (const x of [-7.1, -3, 3, 7.1]) plankBox(x - .14, x + .14, 0, 3.5, ...Z(54.7, 55));
-    plankBox(-2.6, 2.6, .82, .92, ...Z(63.9, 64.9)); for (const x of [-2.4, 2.4]) plankBox(x - .08, x + .08, 0, .85, ...Z(64, 64.8), false); plankBox(-2.6, 2.6, 1.5, 2.6, ...Z(65.75, 65.95), false);
+    const Z = (a, b) => s > 0 ? [a, b] : [-b, -a], F = BASE, B = BASE + 11;
+    plankBox(-7, 7, -.3, 3, ...Z(B, B + .25)); plankBox(-7.25, -7, -.3, 3, ...Z(F, B + .25)); plankBox(7, 7.25, -.3, 3, ...Z(F, B + .25)); plankBox(-7, -3.2, -.3, .75, ...Z(F, F + .2)); plankBox(3.2, 7, -.3, .75, ...Z(F, F + .2));
+    addBox(-7.7, 7.7, 3, 3.2, ...Z(F - .7, B + .7)); for (let i = 0; i < 22; i++) plankBox(-7.7 + i * .7, -7.7 + i * .7 + .67, 3, 3.2, ...Z(F - .7, B + .7), false); for (const x of [-7.1, -3.2, 3.2, 7.1]) beam(V(x, -.4, s * F), V(x, 3, s * F), .15, .15, bark, 8);
+    plankBox(-2.4, 2.4, .36, .44, ...Z(RACK_Z - .4, RACK_Z + .4)); for (const x of [-2.2, 2.2]) plankBox(x - .07, x + .07, 0, .36, ...Z(RACK_Z - .3, RACK_Z + .3), false); plankBox(-2.4, 2.4, .85, 1.6, ...Z(B - .12, B), false);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7, 12, 6), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1, map: canvasTex(256, 168, (g, w, h) => {
       g.fillStyle = '#' + teamCol[s > 0 ? 0 : 1].toString(16).padStart(6, '0'); g.fillRect(0, 0, w, h); g.strokeStyle = g.fillStyle = '#efe3c6'; g.lineWidth = 13; g.lineCap = 'round';
       if (s > 0) { g.fillRect(78, 56, 100, 62); for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(91 + i * 25, 54, 12, 0, 7); g.fill(); } g.fillRect(98, 116, 60, 24); } // knuckles
       else { g.beginPath(); for (let a = 0; a < 13; a += .2) { const r = 6 + a * 4.2; g.lineTo(128 + Math.cos(a) * r, 84 + Math.sin(a) * r); } g.stroke(); } // curled tail
     }) })); const fp = flag.geometry.attributes.position; for (let i = 0; i < fp.count; i++) fp.setZ(i, Math.sin(fp.getX(i) * 3.4) * .09);
-    flag.position.set(9.9, 5.6, s * 55); shadow(flag); plankBox(8.5, 8.62, 0, 6.6, ...Z(54.94, 55.06), false);
+    flag.position.set(1.35, 4.9, s * F); shadow(flag); beam(V(0, 3.1, s * F), V(0, 5.9, s * F), .06, .05, bark, 6);
   }
 
-  // sandbags
-  const bags = [], wall = (x0, x1, z, rows, alongZ) => {
-    for (let r = 0; r < rows; r++) for (let x = x0 + (r % 2) * .3; x < x1 - .2; x += .62) { const px = alongZ ? z : x + .3, pz = alongZ ? x + .3 : z; bags.push([px + (rnd() - .5) * .06, height(px, pz) + .13 + r * .225, pz + (rnd() - .5) * .06, (alongZ ? 1.57 : 0) + (rnd() - .5) * .16]); }
-    for (let x = x0; x < x1; x += 1.24) { const e = Math.min(x1, x + 1.24), c = alongZ ? height(z, (x + e) / 2) : height((x + e) / 2, z), top = c + rows * .225 + .02; alongZ ? addBox(z - .2, z + .2, c - .5, top, x, e) : addBox(x, e, c - .5, top, z - .2, z + .2); }
-  };
-  for (const s of [1, -1]) {
-    for (const [a, b] of [[-30, -25.6], [-18, -11], [-7, -3], [3, 7], [11, 18], [25.6, 30]]) { const q = s > 0 ? [a, b] : [-b, -a]; wall(q[0], q[1], s * 30.6, 3); }
-    for (const [a, b, z, r] of [[-13, -9, 46, 5], [6, 10, 45, 5], [27, 31, 14, 5], [-36, -32, 16, 5], [36, 40, 3, 5], [-29, -26, 1, 5], [-2.4, .6, 21, 4], [-1, 2, 8, 4]]) { const q = s > 0 ? [a, b] : [-b, -a]; wall(q[0], q[1], s * z, r); }
-    wall(s > 0 ? 12 : -22, s > 0 ? 16 : -18, s * 13, 5, true);
-  }
-  const bagG = new THREE.SphereGeometry(1, low ? 8 : 12, low ? 5 : 8), bp = bagG.attributes.position;
-  for (let i = 0; i < bp.count; i++) { const f = (v, e) => Math.sign(v) * Math.abs(v) ** e; bp.setXYZ(i, f(bp.getX(i), .55) * .32, f(bp.getY(i), .7) * .135, f(bp.getZ(i), .6) * .19); } bagG.computeVertexNormals();
+  // leaves and grass, each drawn in one go
   const O = new THREE.Object3D(), inst = (g, m, list, set, cast = true) => { const I = new THREE.InstancedMesh(g, m, list.length); list.forEach((e, i) => { O.position.set(0, 0, 0); O.rotation.set(0, 0, 0); O.scale.setScalar(1); set(e, i, I); O.updateMatrix(); I.setMatrixAt(i, O.matrix); }); I.computeBoundingSphere(); return shadow(I, cast); };
-  inst(bagG, sack, bags, (b, i, I) => { O.position.set(b[0], b[1], b[2]); O.rotation.y = b[3]; I.setColorAt(i, new THREE.Color().setHSL(.1, .2, .5 + rnd() * .22)); });
+  const lg = new THREE.IcosahedronGeometry(1, 1), lp = lg.attributes.position; for (let i = 0; i < lp.count; i++) { const x = lp.getX(i), y = lp.getY(i), z = lp.getZ(i), k = 1 + .13 * Math.sin(x * 5 + y * 3) + .1 * Math.cos(z * 6 - y * 2); lp.setXYZ(i, x * k, y * k * .78, z * k); } lg.computeVertexNormals();
+  inst(lg, material({ color: 0xffffff, roughness: 1, flatShading: true }), leaves, (l, i, I) => { O.position.set(l[0], l[1], l[2]); O.rotation.y = l[4]; O.scale.setScalar(l[3]); I.setColorAt(i, l[5]); });
+  const blade = new THREE.BufferGeometry(), P = [], N = []; for (let i = 0; i < 5; i++) { const a = i * 1.257, c = Math.cos(a), s = Math.sin(a), r = .05 + i % 2 * .05; P.push(c * r - s * .035, 0, s * r + c * .035, c * r + s * .035, 0, s * r - c * .035, c * (r + .12), .22 + i % 3 * .06, s * (r + .12)); N.push(0, 1, 0, 0, 1, 0, 0, 1, 0); } blade.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); blade.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  const grass = []; for (let i = 0; i < 9000 && grass.length < (low ? 1100 : 2600); i++) { const x = (rnd() * 2 - 1) * 42, z = (rnd() * 2 - 1) * 56; if (nearRoute(x, z) < .9 + rnd() || Math.abs(x) < 7.5 && Math.abs(z) > BASE - 1 && Math.abs(z) < BASE + 12) continue; grass.push([x, z, .7 + rnd() * .9]); }
+  inst(blade, material({ color: 0xffffff, side: THREE.DoubleSide, roughness: 1 }), grass, (f, i, I) => { O.position.set(f[0], height(f[0], f[1]) - .02, f[1]); O.rotation.y = rnd() * 6; O.scale.setScalar(f[2]); I.setColorAt(i, new THREE.Color().setHSL(.2 + rnd() * .09, .42, .3 + rnd() * .14)); }, false);
 
-  // rocks
-  const rocks = []; for (let i = 0; i < 26; i++) { const x = (rnd() * 2 - 1) * 42, z = (rnd() * 2 - 1) * 50; if (Math.abs(x) < 13 || trench(x, z) > 0 || Math.abs(Math.abs(x) - 31) < 3) continue; rocks.push([x, z, .7 + rnd() * 1.1]); }
-  const rg = new THREE.IcosahedronGeometry(1, low ? 3 : 4), rp = rg.attributes.position; for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), k = 1 + .16 * Math.sin(x * 4 + y * 2) + .12 * Math.cos(z * 5 - x * 3) + .05 * Math.sin(y * 13 + z * 9); rp.setXYZ(i, x * k, y * k * .8, z * k); } rg.computeVertexNormals();
-  inst(rg, rock, rocks, r => { const y = height(r[0], r[1]); O.position.set(r[0], y + r[2] * .25, r[1]); O.rotation.y = rnd() * 6; O.scale.setScalar(r[2]); cyls.push({ x: r[0], z: r[1], r: r[2] * .95, y1: y + r[2] * 1.02 }); });
-
-  // forest
-  const trees = [[], []];
-  for (let i = 0; i < 2600 && trees[0].length + trees[1].length < (low ? 150 : 250); i++) {
-    const x = (rnd() * 2 - 1) * 74, z = (rnd() * 2 - 1) * 96, out = Math.abs(x) > BOUND.x || Math.abs(z) > BOUND.z;
-    if (!out && (Math.abs(x) < 13 || rnd() > .16 || trench(x, z) > 0 || Math.abs(Math.abs(x) - 31) < 2.6 || Math.abs(Math.abs(z) - 42) < 4)) continue;
-    if (trees.flat().some(t => Math.hypot(t[0] - x, t[1] - z) < (out ? 3.6 : 5))) continue;
-    trees[rnd() < .3 ? 1 : 0].push([x, z, .75 + rnd() * .75, rnd() * 6.28]);
-  }
-  const needles = material({ map: needleTexture(), alphaTest: .42, side: THREE.DoubleSide, roughness: 1 });
-  const lit = m => { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); }; return m; }; lit(needles); // leaves are lit the same from both sides
-  const trunkM = barkOut.clone(); trunkM.color.set(0xa08a74); trunkM.map = barkOut.map.clone(); trunkM.map.repeat.set(1.5, 7); if (trunkM.normalMap) { trunkM.normalMap = barkOut.normalMap.clone(); trunkM.normalMap.repeat.set(1.5, 7); }
-  trees.forEach((list, k) => {
-    const h = k ? 13 : 14.5, tg = new THREE.CylinderGeometry(.05, .36, h, 9, 8), p = tg.attributes.position; tg.translate(0, h / 2, 0);
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 1.6) { const f = 1 + (1.6 - y) * .4; p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); } } tg.computeVertexNormals();
-    const set = t => { O.position.set(t[0], height(t[0], t[1]) - .25, t[1]); O.rotation.y = t[3]; O.scale.setScalar(t[2]); };
-    inst(tg, trunkM, list, t => { set(t); if (Math.abs(t[0]) < 50 && Math.abs(t[1]) < 78) cyls.push({ x: t[0], z: t[1], r: .36 * t[2], y1: 30 }); }); inst(branchGeometry(h, k), needles, list, set);
-  });
-  const fernG = new THREE.BufferGeometry(); { const P = [], U = [], N = [], I = []; for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), s = Math.sin(a), b = i * 4; for (const [w, r, y, u, v] of [[-.22, .04, 0, 0, 0], [.22, .04, 0, 1, 0], [.22, .62, .42, 1, 1], [-.22, .62, .42, 0, 1]]) { P.push(c * r - s * w, y, s * r + c * w); U.push(u, v); N.push(0, 1, 0); } I.push(b, b + 1, b + 2, b, b + 2, b + 3); } fernG.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); fernG.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); fernG.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); fernG.setIndex(I); }
-  const ferns = []; for (let i = 0; i < (low ? 250 : 900); i++) { const x = (rnd() * 2 - 1) * 50, z = (rnd() * 2 - 1) * 78; if (Math.abs(x) < 10 && (Math.abs(z) < 26 || Math.abs(z) > 52) || trench(x, z) > .01) continue; ferns.push([x, z, .6 + rnd() * 1.1]); }
-  const fernM = needles.clone(); lit(fernM); fernM.color.setRGB(1.5, 1.7, 1.0); inst(fernG, fernM, ferns, f => { O.position.set(f[0], height(f[0], f[1]) - .03, f[1]); O.rotation.y = rnd() * 6; O.scale.setScalar(f[2]); }, false);
-
-  // lanterns inside the log and bunkers
-  const lampM = new THREE.MeshBasicMaterial({ color: 0xffd08a }), wireM = new THREE.MeshStandardMaterial({ color: 0x2a2622 });
-  for (const [x, y, z, on] of [[0, 6.2, -12, 1], [0, 6.2, 12, 1], [0, 2.9, 62, 1], [0, 2.9, -62, 1]]) {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 8), lampM); b.position.set(x, y, z); scene.add(b);
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, 3), wireM); w.position.set(x, y + 1.6, z); if (Math.abs(z) < 30) scene.add(w);
-    if (on && !low) { const p = new THREE.PointLight(Math.abs(z) > 30 ? 0xffd2a0 : 0xffa04a, Math.abs(z) > 30 ? 42 : 55, 22, 1.6); p.position.set(x, y - .2, z); scene.add(p); }
-  }
-  let near = null; const lamps = [[0, 6, -12], [0, 6, 12], [0, 2.7, 62], [0, 2.7, -62]].map(l => V(...l)); if (low) { near = new THREE.PointLight(0xffb468, 50, 22, 1.7); scene.add(near); } // one lamp light, always the closest
-  // light shafts through the holes in the roof
-  const shaftM = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, map: canvasTex(64, 128, (g, w, h) => { const a = g.createLinearGradient(0, 0, 0, h); a.addColorStop(0, 'rgba(255,255,255,.34)'); a.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = a; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'destination-in'; const b = g.createLinearGradient(0, 0, w, 0); b.addColorStop(0, 'transparent'); b.addColorStop(.5, '#fff'); b.addColorStop(1, 'transparent'); g.fillStyle = b; g.fillRect(0, 0, w, h); }) });
-  for (const [x, z, r] of [[.5, 0, 2.1], [-1.5, -17, 1.3], [1.5, 17, 1.3]]) for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, 10.5), shaftM); m.position.set(x + 2.6, 5, z - 2); m.quaternion.setFromUnitVectors(V(0, 1, 0), sun.clone().normalize()); m.rotateY(i * 1.047); scene.add(m); }
+  // lamps
+  const lampM = new THREE.MeshBasicMaterial({ color: 0xffd08a }), LAMPS = [[0, 2.75, 45], [0, 2.75, -45], [0, LOBBY.y + 3.2, -.5]];
+  for (const [x, y, z] of LAMPS) { const b = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 8), lampM); b.position.set(x, y, z); scene.add(b); if (!low) { const p = new THREE.PointLight(0xffd2a0, 30, 20, 1.6); p.position.set(x, y - .2, z); scene.add(p); } }
+  let near = null; const lamps = LAMPS.map(l => V(l[0], l[1] - .2, l[2])); if (low) { near = new THREE.PointLight(0xffc98a, 34, 18, 1.7); scene.add(near); } // one lamp light, always the closest
 
   // scanned props
   const G = new GLTFLoader(), props = [
-    ['old_military_crate', 1.5, [[-5.4, 0, 57, .2], [5.6, 0, 58, 1.4], [3.9, 0, 15, .4], [-3.8, 0, 1.6, 1.2], [-20, 0, 44, .6], [24, 0, 38, 0], [35, 0, 22, .9], [-14, 0, 24, .3]]],
-    ['ammo_box', 1.5, [[2.1, .92, 64.4, .3], [-2.2, .92, 64.5, 1.2], [5.4, 0, 60.5, .4], [-4.2, 0, 14, .5]]],
-    ['barrel_03', 1, [[6.2, 0, 63, 0], [-6.2, 0, 64, 1], [-6.3, 0, 63.1, 2], [12, 0, 18, 1], [-24, 0, 24, 0], [38, 0, 30, 0]]]];
+    ['old_military_crate', 1.1, [[-5.6, 0, 41.5, .2], [5.7, 0, 43, 1.4], [6.8, 0, 6, .4], [-24.5, 0, 10, .6], [13, 0, 30, 0], [30, 0, 20, .9]]],
+    ['ammo_box', 1.3, [[2.05, .44, RACK_Z, .3], [-2.1, .44, RACK_Z + .1, 1.2], [5.6, 0, 46.5, .4]]],
+    ['barrel_03', .8, [[6.3, 0, 48.6, 0], [-6.3, 0, 48.4, 1], [-6.2, 0, 47.6, 2], [9.5, 0, 9, 1], [-21, 0, 26, 0]]]];
   await Promise.all(props.map(async ([id, sc, at]) => {
     const { scene: src } = await G.loadAsync(`${A}models/${id}/${low ? 'low.glb' : id + '.gltf'}`); src.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (low) o.material = new THREE.MeshLambertMaterial({ map: o.material.map }); } });
     const b = new THREE.Box3().setFromObject(src), sz = b.getSize(V(0, 0, 0)).multiplyScalar(sc), ce = b.getCenter(V(0, 0, 0)).multiplyScalar(sc);
     for (const s of [1, -1]) for (const [x, y, z, r] of at) {
-      const m = src.clone(), py = y || height(x * s, z * s); m.scale.setScalar(sc); m.rotation.y = r; m.position.set(x * s, py - b.min.y * sc, z * s); scene.add(m);
-      if (!y) { const q = Math.max(Math.abs(Math.cos(r)) * sz.x + Math.abs(Math.sin(r)) * sz.z, .3) / 2, w = Math.max(Math.abs(Math.sin(r)) * sz.x + Math.abs(Math.cos(r)) * sz.z, .3) / 2, cx = x * s + ce.x * Math.cos(r) + ce.z * Math.sin(r), cz = z * s - ce.x * Math.sin(r) + ce.z * Math.cos(r); addBox(cx - q, cx + q, py - .2, py + sz.y, cz - w, cz + w); }
-    } onProgress();
+      const m = src.clone(), py = y || height(x * s, z * s), q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), r); m.scale.setScalar(sc); m.quaternion.copy(q); m.position.set(x * s, py - b.min.y * sc, z * s); scene.add(m);
+      if (!y) addBlock(V(ce.x, 0, ce.z).applyQuaternion(q).add(V(x * s, py + sz.y / 2, z * s)), sz.clone().multiplyScalar(.5), q);
+    }
   }));
-  mergeStatic(scene);
-  return { followSun(p) { if (near) near.position.copy(lamps.reduce((a, b) => a.distanceToSquared(p) < b.distanceToSquared(p) ? a : b)); dl.target.position.set(Math.round(p.x), 0, Math.round(p.z)); dl.position.copy(dl.target.position).add(sun); sky.position.set(p.x, 0, p.z); }, canvasTex };
+  mergeStatic(scene); const day = dl.intensity;
+  return { canvasTex, followSun(p) {
+    if (!low) dl.intensity = p.y > LOBBY.y - 2 ? 0 : day; if (near) near.position.copy(lamps.reduce((a, b) => a.distanceToSquared(p) < b.distanceToSquared(p) ? a : b));
+    dl.target.position.set(Math.round(p.x), 0, Math.round(p.z)); dl.position.copy(dl.target.position).add(sun); sky.position.set(p.x, 0, p.z);
+  } };
 }

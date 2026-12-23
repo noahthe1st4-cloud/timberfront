@@ -3,63 +3,45 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Timberfront</title>
-<meta name="description" content="Gorillas against capuchins in a war over a giant fallen log. Free, online, in VR or on a PC.">
+<meta name="description" content="Gorillas against capuchins in the treetops. A free online VR game for Quest: run, jump and climb with your arms.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%238a5a33'/><circle cx='16' cy='16' r='8' fill='%23221a12'/></svg>">
 <style>
-:root{--ink:#f4ead6;--dim:#c9b99c;--bark:#1d1610;--line:#6b543a;--go:#e8a23c;--g:#7fc3ea;--c:#ff9a62}
+:root{--ink:#f4ead6;--dim:#d2c6ab;--bark:#1d1610;--line:#6b543a;--go:#e8a23c}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;height:100vh;overflow:hidden;background:var(--bark);color:var(--ink);font:16px/1.45 "Trebuchet MS","Segoe UI",sans-serif}
+body{margin:0;height:100vh;overflow:hidden;background:var(--bark);color:var(--ink);font:18px/1.45 "Trebuchet MS","Segoe UI",sans-serif}
 #view,#view canvas{position:fixed;inset:0;display:block}
-button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:3px solid var(--go);outline-offset:2px}
-#menu{position:fixed;inset:0;overflow:auto;background:linear-gradient(90deg,rgba(20,14,9,.93) 0,rgba(20,14,9,.8) 26rem,transparent 46rem)}
-#menu form{width:min(25rem,100%);padding:clamp(1.2rem,5vh,3.2rem) 1.6rem 2rem clamp(1.4rem,4vw,3.6rem);box-sizing:content-box}
-h1{font:900 clamp(2.4rem,5vw,3.5rem)/.95 "Arial Black",Impact,sans-serif;letter-spacing:-.03em;margin:0 0 .6rem}
-p{margin:0 0 1.3rem;color:var(--dim);max-width:24rem}label{display:block;font-size:.9rem;margin:0 0 .3rem;color:var(--dim)}
-input,select{width:100%;font:inherit;color:inherit;padding:.65rem .8rem;background:#0e0a07;border:1px solid var(--line);border-radius:6px}
-.teams{display:flex;gap:.5rem;margin:1rem 0 1.3rem}.teams button{flex:1;padding:.6rem .3rem;background:#0e0a07;border:1px solid var(--line);border-radius:6px}
-.teams [aria-pressed=true]{background:#3a2a1a;border-color:var(--go)}
-.go{width:100%;padding:.85rem;border:0;border-radius:6px;background:var(--go);color:#1d1206;font-weight:700;font-size:1.1rem}.go:hover:enabled{background:#f6b95a}
-.sub{display:flex;gap:.5rem;margin-top:.6rem}.sub button,.plain{flex:1;padding:.65rem;border:1px solid var(--line);border-radius:6px;background:#2a1f15}.sub button:hover:enabled,.plain:hover{background:#3a2a1a}.sub input{flex:1.2;text-transform:uppercase}
-#status{min-height:3em;margin:.9rem 0 0;color:var(--ink)}
-details{color:var(--dim)}summary{cursor:pointer;color:var(--ink);padding:.3rem 0}dl{display:grid;grid-template-columns:auto 1fr;gap:.15rem .9rem;margin:.4rem 0;font-size:.92rem}dt{color:var(--ink)}dd{margin:0}
-#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px #000c}
-#blood{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,#5a0a06 115%)}
-#top{position:absolute;top:1rem;left:50%;transform:translateX(-50%);display:flex;align-items:baseline;gap:1.2rem;font-weight:700}#top b{font-size:2rem;line-height:1}#s0{color:var(--g)}#s1{color:var(--c)}#clock{font-variant-numeric:tabular-nums}
-#feed{position:absolute;top:1rem;right:1.2rem;text-align:right;font-size:.95rem}
-#roomrow{position:absolute;top:1rem;left:1.2rem;display:flex;gap:.8rem;align-items:center;pointer-events:auto}#share{flex:none;padding:.3rem .7rem;font-size:.9rem;background:#1d1610cc}
-#bl{position:absolute;left:1.2rem;bottom:1.1rem;display:flex;align-items:center;gap:.7rem;font-size:1.5rem;font-weight:700}#hp{width:12rem;height:.8rem;background:#0008;border-radius:3px;overflow:hidden}#hp i{display:block;height:100%;background:#8bbf6a}#hp.low i{background:#e0653d}
-#br{position:absolute;right:1.2rem;bottom:1rem;text-align:right}#ammo{font-size:2.8rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
-#cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px;background:linear-gradient(#fff,#fff) 10px 0/2px 6px,linear-gradient(#fff,#fff) 10px 16px/2px 6px,linear-gradient(#fff,#fff) 0 10px/6px 2px,linear-gradient(#fff,#fff) 16px 10px/6px 2px;background-repeat:no-repeat;filter:drop-shadow(0 0 1px #000)}
-#mark{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px;opacity:0;transform:rotate(45deg);background:linear-gradient(#fff,#fff) 14px 0/2px 9px,linear-gradient(#fff,#fff) 14px 21px/2px 9px,linear-gradient(#fff,#fff) 0 14px/9px 2px,linear-gradient(#fff,#fff) 21px 14px/9px 2px;background-repeat:no-repeat}#mark.head{filter:sepia(1) saturate(9) hue-rotate(-30deg)}
-.mid{position:absolute;left:0;right:0;text-align:center;transition:opacity .25s}#hint{bottom:22%}#say{top:62%;font-weight:700;font-size:1.15rem}#dead{top:40%;font-size:1.7rem;font-weight:700}#end{top:24%;font:900 clamp(2.4rem,7vw,5rem)/1 "Arial Black",Impact,sans-serif}
-#board{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#150f0ae8;padding:1.2rem 1.5rem;border-radius:8px;display:flex;gap:2.5rem}#board table{border-spacing:.9rem .2rem}#board th{text-align:left;font-weight:400;color:var(--dim)}#board caption{text-align:left;font-weight:700;padding:0 .9rem}#board td:not(:first-child){text-align:right}
-#paused{position:fixed;inset:auto 0 12%;display:flex;gap:.6rem;justify-content:center;align-items:center;flex-wrap:wrap}#paused .plain,#paused .go{flex:none;width:auto;padding:.8rem 1.5rem}#vrerr{width:100%;text-align:center;margin:0}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+#menu{position:fixed;inset:0;overflow:auto;background:linear-gradient(90deg,rgba(20,14,9,.92) 0,rgba(20,14,9,.8) 28rem,transparent 50rem)}
+#menu form{width:min(27rem,100%);padding:clamp(1.2rem,6vh,3.6rem) 1.6rem 2rem clamp(1.4rem,4vw,3.6rem);box-sizing:content-box}
+h1{font:900 clamp(2.6rem,5vw,3.7rem)/.95 "Arial Black",Impact,sans-serif;letter-spacing:-.03em;margin:0 0 .6rem}
+p{margin:0 0 1.2rem;color:var(--dim)}label{display:block;font-size:.95rem;margin:1.1rem 0 .3rem;color:var(--dim)}
+input,select{width:100%;padding:.7rem .85rem;background:#0e0a07;border:1px solid var(--line);border-radius:6px}
+.go{width:100%;padding:1.15rem;border:0;border-radius:8px;background:var(--go);color:#1d1206;font-weight:700;font-size:1.5rem}.go:hover{background:#f6b95a}
+#mode{margin:.6rem 0 0;color:var(--ink)}#novr{border-left:0;background:#3a2a1a;border-radius:8px;padding:1rem 1.1rem;margin:0;color:var(--ink)}
+.row{display:flex;gap:.5rem;margin-top:.6rem}.row button,#share{flex:1;padding:.75rem;border:1px solid var(--line);border-radius:6px;background:#2a1f15}.row button:hover,#share:hover{background:#3a2a1a}.row [aria-pressed=true]{border-color:var(--go)}.row input{flex:1.2;text-transform:uppercase}#share{width:100%;margin-top:.6rem}
+#status:empty{display:none}#status{margin:.8rem 0 0;color:#ffb48a}
+details{margin-top:1.2rem;color:var(--dim)}summary{cursor:pointer;color:var(--ink);padding:.3rem 0}dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .9rem;margin:.4rem 0}dt{color:var(--ink)}dd{margin:0}
+#load{position:fixed;inset:0;z-index:2;background:var(--bark);display:grid;place-content:center;text-align:center}#load p{margin:0 auto}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<link rel="modulepreload" href="src/main.js"><link rel="modulepreload" href="src/world.js"><link rel="modulepreload" href="src/models.js"><link rel="modulepreload" href="vendor/three.module.js"><link rel="modulepreload" href="vendor/three.core.js"><link rel="modulepreload" href="vendor/loaders/GLTFLoader.js">
 </head>
 <body>
 <div id="view"></div>
-<main id="menu"><form onsubmit="return false">
+<div id="load"><h1>Timberfront</h1><p>Loading…</p></div>
+<main id="menu" hidden><form onsubmit="return false">
 <h1>Timberfront</h1>
-<p>Gorillas and capuchins are at war over one giant fallen log. First team to 40 wins.</p>
+<p>Gorillas and capuchins are at war in the treetops. Run, jump and climb with your arms. First team to 40 wins.</p>
+<button type="button" class="go" id="vr" hidden>Enter VR</button>
+<p id="novr" hidden>This is a VR game. Open this page in the Browser app on your Quest 3 or 3S to play.</p>
+<p id="mode" role="status"></p><button type="button" id="share" hidden>Copy invite link</button>
+<p id="status" role="alert"></p>
 <label for="name">Your name</label><input id="name" maxlength="14" autocomplete="nickname">
-<div class="teams" role="group" aria-label="Team"><button type="button" data-team="0" aria-pressed="false">Gorillas</button><button type="button" data-team="1" aria-pressed="false">Capuchins</button><button type="button" data-team="-1" aria-pressed="true">Either</button></div>
-<button type="button" class="go" id="quick">Play online</button>
-<div class="sub"><button type="button" id="host">Make a private room</button><button type="button" id="solo">Practice with bots</button></div>
-<div class="sub"><input id="code" maxlength="6" placeholder="Room code" aria-label="Room code"><button type="button" id="join">Join</button></div>
-<label for="move" style="margin-top:.9rem">VR movement</label><select id="move"><option value="arms">Arms: push, jump and climb with your hands</option><option value="sticks">Thumbsticks</option></select>
-<p id="status" role="status">Loading…</p>
-<details><summary>PC controls</summary><dl><dt>WASD</dt><dd>move, Shift to run, Space to jump</dd><dt>Mouse</dt><dd>left fire, right aim</dd><dt>R</dt><dd>reload</dd><dt>1 2 3</dt><dd>rifle, shotgun, pistol</dd><dt>G</dt><dd>throw grenade</dd><dt>E</dt><dd>hold at the rack to gear up</dd><dt>C</dt><dd>crouch</dd><dt>Tab</dt><dd>scores</dd></dl></details>
-<details><summary>VR controls</summary><dl><dt>Run</dt><dd>push the ground backwards with your hands</dd><dt>Jump</dt><dd>push down with both hands, fast</dd><dt>Climb</dt><dd>press your hands on walls, trees and the log, then pull down</dd><dt>Right stick</dt><dd>turn</dd><dt>Right trigger</dt><dd>fire</dd><dt>Left grip</dt><dd>steady the gun, or pick up a helmet or vest from the rack and put it on</dd><dt>A</dt><dd>drop the mag, then grip at your chest for a new one and push it into the gun</dd><dt>B</dt><dd>switch weapon</dd><dt>X</dt><dd>hold a grenade, swing and let go to throw</dd><dt>Thumbstick mode</dt><dd>left stick moves, right stick up jumps, grip a surface to climb</dd></dl></details>
+<div class="row"><button type="button" id="quick" aria-pressed="true">Public match</button><button type="button" id="solo" aria-pressed="false">Practice with bots</button></div>
+<div class="row"><button type="button" id="host">Make a private room</button></div>
+<div class="row"><input id="code" maxlength="6" placeholder="Room code" aria-label="Room code"><button type="button" id="join">Use this code</button></div>
+<label for="move">Movement</label><select id="move"><option value="arms">Arms only</option><option value="sticks">Arms and left thumbstick</option></select>
+<details><summary>Controls</summary><dl><dt>Run</dt><dd>push the ground backwards with your hands</dd><dt>Jump</dt><dd>push down fast with both hands</dd><dt>Climb</dt><dd>press a hand on a wall, trunk or branch and pull down</dd><dt>Right stick</dt><dd>turn</dd><dt>Right trigger</dt><dd>fire. The red dot in the sight is where the shot lands</dd><dt>Left grip</dt><dd>steady the gun, or pick up a helmet or vest from the table and put it on</dd><dt>A</dt><dd>drop the mag, then grip at your chest for a new one and push it into the gun</dd><dt>B</dt><dd>switch weapon</dd><dt>X</dt><dd>hold a grenade, swing and let go to throw</dd><dt>Y</dt><dd>scores</dd></dl></details>
 </form></main>
-<div id="hud" hidden>
-<div id="blood"></div><div id="top"><span>Gorillas</span><b id="s0">0</b><span id="clock">8:00</span><b id="s1">0</b><span>Capuchins</span></div>
-<div id="roomrow"><span id="room"></span><button class="plain" id="share">Copy invite link</button></div><div id="feed"></div>
-<div id="bl"><div id="hp"><i style="width:100%"></i></div><span id="hpn">100</span></div><div id="br"><div id="gun"></div><div id="ammo">30</div><div><span id="mags"></span>, <span id="nade"></span></div></div>
-<div id="cross"></div><div id="mark"></div><div class="mid" id="hint"></div><div class="mid" id="say"></div><div class="mid" id="dead" hidden></div><div class="mid" id="end" hidden></div>
-<div id="board" hidden><table><caption style="color:var(--g)">Gorillas</caption><thead><tr><th>Player<th>Kills<th>Deaths</thead><tbody id="t0"></tbody></table><table><caption style="color:var(--c)">Capuchins</caption><thead><tr><th>Player<th>Kills<th>Deaths</thead><tbody id="t1"></tbody></table></div>
-</div>
-<div id="paused" hidden><button class="go" id="resume">Play on this screen</button><button class="go" id="vr" hidden>Enter VR</button><p id="vrerr"></p></div>
 <script src="vendor/peerjs.min.js"></script><script type="module" src="src/main.js"></script>
 </body></html>
