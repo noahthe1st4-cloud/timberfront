@@ -16,7 +16,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{op
 #menu form{width:min(25rem,100%);padding:clamp(1.2rem,5vh,3.2rem) 1.6rem 2rem clamp(1.4rem,4vw,3.6rem);box-sizing:content-box}
 h1{font:900 clamp(2.4rem,5vw,3.5rem)/.95 "Arial Black",Impact,sans-serif;letter-spacing:-.03em;margin:0 0 .6rem}
 p{margin:0 0 1.3rem;color:var(--dim);max-width:24rem}label{display:block;font-size:.9rem;margin:0 0 .3rem;color:var(--dim)}
-input{width:100%;padding:.65rem .8rem;background:#0e0a07;border:1px solid var(--line);border-radius:6px}
+input,select{width:100%;font:inherit;color:inherit;padding:.65rem .8rem;background:#0e0a07;border:1px solid var(--line);border-radius:6px}
 .teams{display:flex;gap:.5rem;margin:1rem 0 1.3rem}.teams button{flex:1;padding:.6rem .3rem;background:#0e0a07;border:1px solid var(--line);border-radius:6px}
 .teams [aria-pressed=true]{background:#3a2a1a;border-color:var(--go)}
 .go{width:100%;padding:.85rem;border:0;border-radius:6px;background:var(--go);color:#1d1206;font-weight:700;font-size:1.1rem}.go:hover:enabled{background:#f6b95a}
@@ -48,9 +48,10 @@ details{color:var(--dim)}summary{cursor:pointer;color:var(--ink);padding:.3rem 0
 <button type="button" class="go" id="quick">Play online</button>
 <div class="sub"><button type="button" id="host">Make a private room</button><button type="button" id="solo">Practice with bots</button></div>
 <div class="sub"><input id="code" maxlength="6" placeholder="Room code" aria-label="Room code"><button type="button" id="join">Join</button></div>
+<label for="move" style="margin-top:.9rem">VR movement</label><select id="move"><option value="arms">Arms: push, jump and climb with your hands</option><option value="sticks">Thumbsticks</option></select>
 <p id="status" role="status">Loading…</p>
 <details><summary>PC controls</summary><dl><dt>WASD</dt><dd>move, Shift to run, Space to jump</dd><dt>Mouse</dt><dd>left fire, right aim</dd><dt>R</dt><dd>reload</dd><dt>1 2 3</dt><dd>rifle, shotgun, pistol</dd><dt>G</dt><dd>throw grenade</dd><dt>E</dt><dd>hold at the rack to gear up</dd><dt>C</dt><dd>crouch</dd><dt>Tab</dt><dd>scores</dd></dl></details>
-<details><summary>VR controls</summary><dl><dt>Sticks</dt><dd>left moves, right turns, right up jumps</dd><dt>Right trigger</dt><dd>fire</dd><dt>Left grip</dt><dd>steady the gun, or pick up a helmet or vest from the rack and put it on</dd><dt>A</dt><dd>drop the mag, then grip at your chest for a new one and push it into the gun</dd><dt>B</dt><dd>switch weapon</dd><dt>X</dt><dd>hold a grenade, swing and let go to throw</dd><dt>Grip a surface</dt><dd>climb</dd></dl></details>
+<details><summary>VR controls</summary><dl><dt>Run</dt><dd>push the ground backwards with your hands</dd><dt>Jump</dt><dd>push down with both hands, fast</dd><dt>Climb</dt><dd>press your hands on walls, trees and the log, then pull down</dd><dt>Right stick</dt><dd>turn</dd><dt>Right trigger</dt><dd>fire</dd><dt>Left grip</dt><dd>steady the gun, or pick up a helmet or vest from the rack and put it on</dd><dt>A</dt><dd>drop the mag, then grip at your chest for a new one and push it into the gun</dd><dt>B</dt><dd>switch weapon</dd><dt>X</dt><dd>hold a grenade, swing and let go to throw</dd><dt>Thumbstick mode</dt><dd>left stick moves, right stick up jumps, grip a surface to climb</dd></dl></details>
 </form></main>
 <div id="hud" hidden>
 <div id="blood"></div><div id="top"><span>Gorillas</span><b id="s0">0</b><span id="clock">8:00</span><b id="s1">0</b><span>Capuchins</span></div>

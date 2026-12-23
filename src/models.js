@@ -152,7 +152,7 @@ export class Ape {
     const g = this.root, sp = Math.hypot(s.p.x - this.lastPos.x, s.p.z - this.lastPos.z) / Math.max(dt, .001); this.speed = (this.speed || 0) * .85 + Math.min(sp, 8) * .15; this.lastPos.copy(s.p);
     g.position.copy(s.p); g.rotation.y = s.yaw; this.phase += dt * (2 + this.speed * 1.9);
     this.dead = s.dead ? Math.min(1, this.dead + dt * 2.6) : 0; this.body.rotation.x = this.dead * this.dead * 1.5; this.body.position.y = this.dead * .12; this.name.visible = !s.dead && !this.hideName;
-    const m = Math.min(1, this.speed / 3), cr = s.cr ? .42 : 0, bob = Math.abs(Math.sin(this.phase)) * .035 * m; this.torso.position.y = -cr + bob; this.torso.rotation.x = -.1 * m - (s.cr ? .12 : 0);
+    const m = Math.min(1, this.speed / 3), cr = s.drop || (s.cr ? .42 : 0), bob = Math.abs(Math.sin(this.phase)) * .035 * m; this.torso.position.y = -cr + bob; this.torso.rotation.x = -.1 * m - (cr ? .12 : 0);
     // which way are we moving relative to where we face?
     for (const { l, f, s: q } of this.legs) { const a = this.phase + (q > 0 ? 0 : Math.PI), st = Math.sin(a) * .3 * m, up = Math.max(0, Math.cos(a)) * .17 * m + (s.air ? .16 : 0), foot = V(q * .13 * TEAMS[this.team].bulk, .07 + up, -st - .01); l.solve(V(q * .11 * TEAMS[this.team].bulk, .84 - cr + bob, .01), foot, V(q * .12, .1, -1)); f.position.set(l.end.x, l.end.y - .07, l.end.z); f.rotation.x = up * 1.6; }
     if (this.tail) this.tail.rotation.set(Math.sin(this.phase * .5) * .06, Math.sin(this.phase * .4) * .22, 0), this.tail.position.y = -cr;

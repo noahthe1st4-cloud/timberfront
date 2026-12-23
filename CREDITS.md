@@ -13,4 +13,6 @@ The map, characters, helmets, vests and weapons were made for this game.
 - Footsteps: [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud)
 - Hits, clicks, gear and bell: [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx)
 
+**Movement**: the VR arm movement was written for this game, following the idea of [GorillaLocomotion](https://github.com/Another-Axiom/GorillaLocomotion) by Another Axiom (MIT licence, Copyright (c) 2021 Another-Axiom).
+
 **Code libraries** (MIT licence): [three.js](https://threejs.org) and [PeerJS](https://peerjs.com). Their licences are in `vendor/`.

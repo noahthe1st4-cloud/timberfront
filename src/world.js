@@ -83,6 +83,11 @@ export function collide(p, r = .34, tall = 1.7) {
   p.x = Math.max(-BOUND.x, Math.min(BOUND.x, p.x)); p.z = Math.max(-BOUND.z, Math.min(BOUND.z, p.z));
   return p;
 }
+/** Keep a head from passing through the curved wood of the log. */
+export function logPush(p, was, r) {
+  if (Math.abs(p.z) > LOG.half) return; const d = Math.hypot(p.x, p.y - LOG.cy); if (d < LOG.ri - r || d > LOG.ro + r || d < .01 || logHole(p.x, p.y, p.z)) return;
+  const to = Math.hypot(was.x, was.y - LOG.cy) > (LOG.ri + LOG.ro) / 2 ? LOG.ro + r : LOG.ri - r; p.x *= to / d; p.y = LOG.cy + (p.y - LOG.cy) * to / d;
+}
 /** Is this point in or touching something you could hold on to? Used for VR climbing. */
 export function grabbable(p, m = .14) {
   if (p.y < height(p.x, p.z) + m) return true;

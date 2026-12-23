@@ -1,5 +1,5 @@
 // Online play with no server of our own: one player's browser hosts, the rest connect to it (WebRTC via PeerJS).
-const PREFIX = 'timberfront-v1-', OPT = { reliable: true, serialization: 'json' };
+const PREFIX = 'timberfront-v2-', OPT = { reliable: true, serialization: 'json' };
 export const MAX_HUMANS = 10;
 const newPeer = id => new Promise((ok, no) => {
   const p = id ? new window.Peer(id) : new window.Peer(); const t = setTimeout(() => { p.destroy(); no(Error('timeout')); }, 12000);

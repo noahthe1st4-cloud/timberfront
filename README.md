@@ -19,20 +19,26 @@ Gorillas against capuchins in a war over one giant fallen log. Free, online, and
 
 | Control | Does |
 | --- | --- |
-| Left stick / right stick | Move / turn (right stick up jumps) |
+| Push the ground backwards | Run |
+| Push down fast with both hands | Jump |
+| Press on a wall, tree or the log and pull down | Climb |
+| Right stick | Turn |
 | Right trigger | Fire |
 | Left grip near the barrel | Steady the gun with both hands |
 | Left grip on a helmet or vest | Pick it up. Let go at your head or chest to wear it |
 | A | Drop the empty mag. Grip at your chest for a new one and push it into the gun |
 | B | Switch between rifle, shotgun and pistol |
 | X | Hold a grenade. Swing and let go to throw |
-| Grip a wall, tree or ledge | Climb |
+
+If moving with your arms makes you feel sick, set **VR movement** to **Thumbsticks** in the menu. Then the left stick moves you, right stick up jumps, and gripping a surface climbs.
 
 ## Play on a PC
 
 WASD to move, Shift to run, Space to jump, C to crouch. Left mouse fires and right mouse aims. R reloads, 1 2 3 pick a weapon, G throws a grenade, Tab shows scores. Hold E at the table in your base to put on your helmet and vest.
 
 ## Playing together
+
+- Add `?play` to the game's address to skip the menu and go straight into a public match.
 
 - **Play online** joins an open public match, or starts one.
 - **Make a private room** gives you a code and an invite link.

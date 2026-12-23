@@ -4,6 +4,7 @@ import { Ape, Arms, GUNS, TEAMS, makeGun, makeGrenade, makeMag, makeHelmet, make
 import { FX, Sound } from './fx.js';
 import { Net } from './net.js';
 import { low, flatten } from './quality.js';
+import { ArmMover } from './arms.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), $ = q => document.querySelector(q), Q = new URLSearchParams(location.search);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), num = (v, a = -200, b = 200) => Number.isFinite(v) ? clamp(v, a, b) : 0, r3 = v => Math.round(v * 1000) / 1000;
@@ -39,7 +40,7 @@ function balance() {
   } roster();
 }
 function respawnBot(b) { b.p = spawnPoint(b.team); b.hp = 100; b.dead = 0; b.hel = b.ves = 1; b.w = Math.random() < .25 ? 1 : 0; b.lane = LANES[Math.random() * LANES.length | 0]; b.wp = b.team ? b.lane.length - 1 : 0; b.vy = 0; b.look = 0; b.enemy = null; b.shots = GUNS[b.w].mag; b.cd = 1; b.stuck = 0; b.strafe = 1; b.safe = 2; }
-const chest = q => q.p.clone().setY(q.p.y + (q.cr ? .85 : 1.2));
+const dropOf = q => q.drop || (q.cr ? .42 : 0), chest = q => q.p.clone().setY(q.p.y + 1.2 - dropOf(q) * .83);
 function botThink(b, dt) {
   const G = GUNS[b.w]; b.cd -= dt; b.look -= dt; b.safe -= dt; const eye = b.p.clone().setY(b.p.y + 1.5);
   if (b.look < 0) {
@@ -75,7 +76,7 @@ const seg = (o, d, c, r) => { const m = o.clone().sub(c), b = m.dot(d), q = m.le
 function trace(shooter, o, d) {
   let t = rayWorld(o, d), hit = null, head = false;
   for (const q of players.values()) {
-    if (q === shooter || q.dead || q.team === shooter.team) continue; const c = q.cr ? .42 : 0, f = -.06, H = V(q.p.x - Math.sin(q.yaw) * -f, q.p.y + 1.56 - c, q.p.z - Math.cos(q.yaw) * -f);
+    if (q === shooter || q.dead || q.team === shooter.team) continue; const c = dropOf(q), f = -.06, H = V(q.p.x - Math.sin(q.yaw) * -f, q.p.y + 1.56 - c, q.p.z - Math.cos(q.yaw) * -f);
     const a = seg(o, d, H, .21); if (a < t) { t = a; hit = q; head = true; }
     for (const [y, r] of [[1.2, .3], [.88, .28], [.45, .24]]) { const s = seg(o, d, V(q.p.x, q.p.y + Math.max(.3, y - c), q.p.z), r); if (s < t - .02) { t = s; hit = q; head = false; } }
   } return { p: o.clone().addScaledVector(d, t), hit, head };
@@ -111,13 +112,13 @@ function endRound() { over = 9; const m = { t: 'o', s: score }; net.all(m); show
 function showEnd() { const w = score[0] === score[1] ? null : score[0] > score[1] ? 0 : 1; $('#end').textContent = w === null ? 'Draw' : `${TEAMS[w].name} win`; $('#end').style.color = w === null ? '#fff' : TEAMS[w].css; $('#end').hidden = false; snd.play('bell', { vol: .7, rate: .7 }); }
 function newRound() { score[0] = score[1] = 0; clock = ROUND; over = 0; for (const q of players.values()) { q.k = q.d = 0; revive(q); } roster(); }
 function revive(q) { q.hp = 100; q.dead = 0; q.hel = q.ves = 0; q.safe = 3; if (q.bot) respawnBot(q); else if (q.id === myId) spawnMe(); else { const p = spawnPoint(q.team); q.p.copy(p); q.tgt = null; net.to(q.id, { t: 'r', p: p.toArray() }); } }
-function spawnMe(at) { const s = self(); s.p.copy(at || spawnPoint(s.team)); s.hp = 100; s.dead = 0; me.vel.set(0, 0, 0); me.yaw = s.team ? 0 : Math.PI; me.pitch = 0; me.ammo = GUNS.map(g => g.mag); me.spare = [1, 1, 1]; me.nades = 0; me.rel = 0; s.w = 0; s.hel = s.ves = 0; view.magOut = false; if (renderer.xr.isPresenting) { const y = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y; rig.rotation.y = me.yaw - y; rig.position.copy(s.p); rig.updateMatrixWorld(true); const c = camPos(); rig.position.x += s.p.x - c.x; rig.position.z += s.p.z - c.z; } $('#end').hidden = true; hint(renderer.xr.isPresenting ? 'Turn around: grab a helmet and vest off the table with your left grip' : 'Grab your helmet and vest: hold E at the rack'); }
+function spawnMe(at) { const s = self(); s.p.copy(at || spawnPoint(s.team)); s.hp = 100; s.dead = 0; me.vel.set(0, 0, 0); me.yaw = s.team ? 0 : Math.PI; me.pitch = 0; me.ammo = GUNS.map(g => g.mag); me.spare = [1, 1, 1]; me.nades = 0; me.rel = 0; s.w = 0; s.hel = s.ves = 0; view.magOut = false; if (renderer.xr.isPresenting) { const y = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y; rig.rotation.y = me.yaw - y; rig.position.copy(s.p); rig.updateMatrixWorld(true); const c = camPos(); rig.position.x += s.p.x - c.x; rig.position.z += s.p.z - c.z; arm.reset(); } $('#end').hidden = true; hint(renderer.xr.isPresenting ? 'Turn around: grab a helmet and vest off the table with your left grip' : 'Grab your helmet and vest: hold E at the rack'); }
 
 // ---------- network messages ----------
 function roster() { if (!net.isHost) return; const l = [...players.values()].map(q => [q.id, q.name, q.team, q.k, q.d, q.bot ? 1 : 0]); net.all({ t: 'R', l }); drawBoard(); }
 const pack = q => [q.id, r3(q.p.x), r3(q.p.y), r3(q.p.z), r3(q.yaw), r3(q.pitch), q.w, (q.cr ? 1 : 0) | (q.hel ? 2 : 0) | (q.ves ? 4 : 0) | (q.air ? 8 : 0) | (q.rel ? 16 : 0), Math.ceil(q.hp), r3(q.dead), q.vr || 0];
 function readState(q, a) { // everything from the network is range-checked
-  q.tgt = { p: V(num(a[1]), num(a[2], -20, 60), num(a[3])), yaw: num(a[4], -1e4, 1e4), pitch: num(a[5], -1.6, 1.6) }; if (!q.seen) { q.seen = 1; q.p.copy(q.tgt.p); } q.w = clamp(a[6] | 0, 0, 2); const f = a[7] | 0; q.cr = f & 1; q.hel = f & 2; q.ves = f & 4; q.air = f & 8; q.rel = f & 16; q.vr = Array.isArray(a[10]) && a[10].length === 10 ? a[10].map(v => num(v, -4, 4)) : 0;
+  q.tgt = { p: V(num(a[1]), num(a[2], -20, 60), num(a[3])), yaw: num(a[4], -1e4, 1e4), pitch: num(a[5], -1.6, 1.6) }; if (!q.seen) { q.seen = 1; q.p.copy(q.tgt.p); } q.w = clamp(a[6] | 0, 0, 2); const f = a[7] | 0; q.cr = f & 1; q.hel = f & 2; q.ves = f & 4; q.air = f & 8; q.rel = f & 16; q.vr = Array.isArray(a[10]) && a[10].length === 11 ? a[10].map(v => num(v, -4, 4)) : 0; q.drop = q.vr ? clamp(q.vr[10], 0, .62) : 0;
 }
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) || 'Ape', vecs = (l, n) => Array.isArray(l) ? l.slice(0, n).map(d => V(num(d?.[0]), num(d?.[1]), num(d?.[2]))) : [];
 net.onMsg = (from, m) => {
@@ -156,9 +157,9 @@ function updateView(dt) {
   if (xr) {
     const R = hands.right, L = hands.left; g.position.copy(R.pos); g.quaternion.copy(R.quat); if (L.fore && !heldMag.visible) { const f = L.pos.clone().sub(R.pos).normalize(), up = V(0, 1, 0).applyQuaternion(R.quat); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), f, up)); } g.rotateX(me.kick * 2.4); me.kick *= Math.exp(-dt * 11);
     const y = new THREE.Euler().setFromQuaternion(cq, 'YXZ').y, off = (x, yy, z) => V(x, yy, z).applyAxisAngle(V(0, 1, 0), y).add(cam.position); sl = off(-.18, -.24, .07); sr = off(.18, -.24, .07); tr = R.pos.clone(); qr = g.quaternion; tl = L.fore ? G.fore.clone().applyQuaternion(g.quaternion).add(g.position) : L.pos.clone(); ql = L.fore ? g.quaternion : L.quat;
-    s.vr = [tl, tr].flatMap(p => { const b = p.clone().applyMatrix4(rig.matrixWorld).sub(s.p).applyAxisAngle(V(0, 1, 0), -s.yaw); return b.toArray().map(r3); }).concat(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), rig.rotation.y - s.yaw).multiply(g.quaternion).toArray().map(r3));
+    s.vr = [tl, tr].flatMap(p => { const b = p.clone().applyMatrix4(rig.matrixWorld).sub(s.p).applyAxisAngle(V(0, 1, 0), -s.yaw); return b.toArray().map(r3); }).concat(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), rig.rotation.y - s.yaw).multiply(g.quaternion).toArray().map(r3), [r3(s.drop || 0)]);
   } else {
-    s.vr = 0; me.kick *= Math.exp(-dt * 12); me.sway.multiplyScalar(Math.exp(-dt * 9)); const a = me.ads, b = Math.min(1, Math.hypot(me.vel.x, me.vel.z) / 4) * (1 - a * .85), rl = me.rel > 0 ? Math.sin(Math.min(1, (1 - me.rel / G.reload) * 1.0) * Math.PI) : 0;
+    s.vr = s.drop = 0; me.kick *= Math.exp(-dt * 12); me.sway.multiplyScalar(Math.exp(-dt * 9)); const a = me.ads, b = Math.min(1, Math.hypot(me.vel.x, me.vel.z) / 4) * (1 - a * .85), rl = me.rel > 0 ? Math.sin(Math.min(1, (1 - me.rel / G.reload) * 1.0) * Math.PI) : 0;
     const hip = s.w === 2 ? V(.13, -.17, -.44) : V(.17, -.19, -.47), ads = G.eye.clone().negate(), p = hip.lerp(ads, a); p.x += Math.cos(me.bob) * .012 * b + me.sway.x; p.y += -Math.abs(Math.sin(me.bob)) * .014 * b + me.sway.y - rl * .07; p.z += me.kick * 1.5 + (me.run || 0) * .04;
     const m = new THREE.Quaternion().setFromEuler(new THREE.Euler(me.kick * (a ? .25 : 1.2) + rl * .35 - (me.run || 0) * .25, (me.run || 0) * .7 + me.sway.x * 2, rl * .55)); const toRig = v => v.applyQuaternion(cq).add(cam.position); g.position.copy(toRig(p)); g.quaternion.copy(cq).multiply(m);
     sl = toRig(V(-.2, -.36, .08)); sr = toRig(V(.24, -.36, .08)); tr = g.position.clone(); qr = g.quaternion; tl = G.fore.clone(); ql = g.quaternion; const t = me.rel > 0 ? 1 - me.rel / G.reload : 0;
@@ -198,7 +199,7 @@ document.addEventListener('pointerlockchange', () => $('#paused').hidden = locke
 
 // ---------- VR controls ----------
 class Hand { constructor() { this.pos = V(); this.quat = new THREE.Quaternion(); this.btn = []; this.was = []; this.ax = [0, 0]; this.vel = V(); this.last = V(); } on(i) { return this.btn[i] && !this.was[i]; } off(i) { return !this.btn[i] && this.was[i]; } pulse(a, ms) { this.src?.gamepad?.hapticActuators?.[0]?.pulse?.(a, ms); } }
-const hands = { left: new Hand(), right: new Hand() }; let turned = false;
+const hands = { left: new Hand(), right: new Hand() }, arm = new ArmMover(); let armMode = localStorage.tfMove !== 'sticks'; let turned = false;
 function pollVR(dt) {
   const sess = renderer.xr.getSession(); for (let i = 0; i < 2; i++) { const src = sess.inputSources[i]; if (!src?.gamepad || !hands[src.handedness]) continue; const h = hands[src.handedness], fr = renderer.xr.getFrame(), ref = renderer.xr.getReferenceSpace(), gp = src.gripSpace && fr?.getPose(src.gripSpace, ref), rp = fr?.getPose(src.targetRaySpace, ref); h.src = src; if (gp) h.pos.copy(gp.transform.position); if (rp) h.quat.copy(rp.transform.orientation); h.vel.lerp(h.pos.clone().sub(h.last).divideScalar(Math.max(dt, .004)), .5); h.last.copy(h.pos); h.was = h.btn; h.btn = src.gamepad.buttons.map(b => b.pressed || b.value > .55); const a = src.gamepad.axes; h.ax = a.length > 2 ? [a[2], a[3]] : [a[0] || 0, a[1] || 0]; }
 }
@@ -218,17 +219,26 @@ function handsVR(dt) { // buttons: 0 trigger, 1 grip, 4 A/X, 5 B/Y
   if (L.off(1)) L.fore = false; g.mag.visible = !view.magOut;
   if (L.on(4) && me.nades > 0 && !s.dead) heldNade.visible = true; if (heldNade.visible) { heldNade.position.copy(hp); if (L.off(4)) { heldNade.visible = false; throwNade(wpos(L), L.vel.clone().applyQuaternion(rig.quaternion).multiplyScalar(2.1)); } }
 }
-$('#vr').onclick = async () => { try { const ses = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); await renderer.xr.setSession(ses); rig.rotation.y = me.yaw; veil.visible = true; cam.rotation.set(0, 0, 0); try { if (ses.supportedFrameRates?.includes(72)) await ses.updateTargetFrameRate(72); } catch {} $('#paused').hidden = true; hint('Left stick move, right stick turn. Grip walls to climb'); ses.addEventListener('end', () => { rig.rotation.y = 0; veil.visible = false; $('#paused').hidden = !playing; }); } catch (e) { status('VR could not start: ' + e.message); $('#vrerr').textContent = 'VR could not start: ' + e.message; } };
+$('#vr').onclick = async () => { try { const ses = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); await renderer.xr.setSession(ses); rig.rotation.y = me.yaw; veil.visible = true; cam.rotation.set(0, 0, 0); try { if (ses.supportedFrameRates?.includes(72)) await ses.updateTargetFrameRate(72); } catch {} $('#paused').hidden = true; arm.reset(); hint(armMode ? 'Push off the ground with your hands to run. Press on walls to climb' : 'Left stick move, right stick turn. Grip walls to climb'); ses.addEventListener('end', () => { rig.rotation.y = 0; veil.visible = false; $('#paused').hidden = !playing; }); } catch (e) { status('VR could not start: ' + e.message); $('#vrerr').textContent = 'VR could not start: ' + e.message; } };
 navigator.xr?.isSessionSupported?.('immersive-vr').then(ok => { if (ok) $('#vr').hidden = false; }).catch(() => {});
 
 // ---------- your movement ----------
+function moveArms(s, dt) {
+  const head = camPos(), from = head.clone(); if (dt < .001) return;
+  const busy = h => h.gear || !h.src; // carrying a helmet or vest: that hand doesn't push
+  arm.step(head, [hands.left, hands.right].map(h => busy(h) ? null : wpos(h)), dt, (i, at, speed) => { const h = i ? hands.right : hands.left; h.pulse(clamp(speed * .12, .08, .5), 25); if (speed > 1) snd.play(grabWood(at) ? 'stepw' : Math.random() < .5 ? 'step1' : 'step2', { at, vol: clamp(speed * .16, .2, .7), ref: 2 }); });
+  rig.position.add(head.clone().sub(from)); rig.updateMatrixWorld(true);
+  const f = floorAt(head.x, head.z, head.y - .9); s.p.set(head.x, Math.max(f, head.y - 1.53), head.z); s.drop = clamp(1.53 - (head.y - s.p.y), 0, .62); s.cr = s.drop > .3 ? 1 : 0; s.air = s.p.y > f + .2 ? 1 : 0; me.vel.copy(arm.vel); handsVR(dt);
+}
+const grabWood = p => p.y > floorAt(p.x, p.z, -9) + .12;
 function moveMe(dt) {
   const s = self(), xr = renderer.xr.isPresenting; me.cool -= dt; if (me.rel > 0) { me.rel -= dt; if (me.rel <= 0) finishReload(); }
   let ix = 0, iz = 0, jump = false, run = false;
-  if (xr) { pollVR(dt); const L = hands.left, R = hands.right; if (Math.hypot(...L.ax) > .15) { ix = L.ax[0]; iz = L.ax[1]; } run = L.btn[3]; jump = R.btn[3] || R.ax[1] < -.8; if (Math.abs(R.ax[0]) > .7) { if (!turned) { turned = true; const c = camPos(); rig.rotation.y -= Math.sign(R.ax[0]) * Math.PI / 6; rig.updateMatrixWorld(true); const n = camPos(); rig.position.x += c.x - n.x; rig.position.z += c.z - n.z; } } else if (Math.abs(R.ax[0]) < .4) turned = false; }
+  if (xr) { pollVR(dt); const L = hands.left, R = hands.right; if (Math.hypot(...L.ax) > .15) { ix = L.ax[0]; iz = L.ax[1]; } run = L.btn[3]; jump = R.btn[3] || R.ax[1] < -.8; if (Math.abs(R.ax[0]) > .7) { if (!turned) { turned = true; const c = camPos(); rig.rotation.y -= Math.sign(R.ax[0]) * Math.PI / 6; rig.updateMatrixWorld(true); const n = camPos(); rig.position.x += c.x - n.x; rig.position.z += c.z - n.z; for (const h of arm.hands) h.at = h.last = null; } } else if (Math.abs(R.ax[0]) < .4) turned = false; }
   else { ix = (keys.KeyD || 0) - (keys.KeyA || 0); iz = (keys.KeyS || 0) - (keys.KeyW || 0); jump = keys.Space; run = keys.ShiftLeft && iz < 0 && !mouse[2] && !mouse[0] && me.rel <= 0; }
   rig.updateMatrixWorld(true); const yaw = xr ? Math.atan2(...(d => [-d.x, -d.z])(cam.getWorldDirection(V()))) : me.yaw; s.yaw = yaw; s.pitch = xr ? Math.asin(clamp(cam.getWorldDirection(V()).y, -1, 1)) : me.pitch;
-  if (s.dead) { s.dead = net.isHost ? s.dead : Math.max(.01, s.dead - dt); if (!xr) { cam.rotation.z += (.9 - cam.rotation.z) * dt * 3; me.eye += (.35 - me.eye) * dt * 4; cam.position.set(0, me.eye, 0); } rig.position.y = s.p.y; return; }
+  if (s.dead) { s.dead = net.isHost ? s.dead : Math.max(.01, s.dead - dt); if (!xr) { cam.rotation.z += (.9 - cam.rotation.z) * dt * 3; me.eye += (.35 - me.eye) * dt * 4; cam.position.set(0, me.eye, 0); } if (!xr || !armMode) rig.position.y = s.p.y; return; }
+  if (xr && armMode) { moveArms(s, dt); return; }
   s.cr = xr ? (cam.position.y < 1.1 ? 1 : 0) : keys.ControlLeft || keys.KeyC ? 1 : 0; const l = Math.hypot(ix, iz); if (l > 1) { ix /= l; iz /= l; } const sp = (s.cr ? 2.1 : run ? 6.1 : 4.1) * (1 - me.ads * .45), wx = (ix * Math.cos(yaw) + iz * Math.sin(yaw)) * sp, wz = (iz * Math.cos(yaw) - ix * Math.sin(yaw)) * sp;
   const k = Math.min(1, dt * (s.air ? 2.5 : 12)); me.vel.x += (wx - me.vel.x) * k; me.vel.z += (wz - me.vel.z) * k; me.run = (me.run || 0) + ((run && l && !s.air ? 1 : 0) - (me.run || 0)) * Math.min(1, dt * 9);
   let climb = false; const start = s.p.clone();
@@ -264,7 +274,7 @@ function step(dt) {
 function frame() {
   const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now; if (!world) return; step(dt);
   if (playing && self()) { updateView(dt); hud(dt); } else { const t = now * .00006; rig.position.set(0, 0, 0); cam.position.set(Math.sin(t + .7) * 25, 7.5, Math.cos(t + .7) * 36); cam.lookAt(0, 4.5, 0); view.g.visible = false; }
-  const c = camPos(); for (const q of players.values()) { if (q.id === myId) continue; const a = q.ape; if (q.vr) { q.lh = V(...q.vr.slice(0, 3)); q.rh = V(...q.vr.slice(3, 6)); q.rq = new THREE.Quaternion(...q.vr.slice(6)).normalize(); } else q.lh = q.rh = null; a.hideName = q.team !== self()?.team && q.p.distanceTo(c) > 14; a.update(q, dt); }
+  const c = camPos(); for (const q of players.values()) { if (q.id === myId) continue; const a = q.ape; if (q.vr) { q.lh = V(...q.vr.slice(0, 3)); q.rh = V(...q.vr.slice(3, 6)); q.rq = new THREE.Quaternion(...q.vr.slice(6, 10)).normalize(); } else q.lh = q.rh = null; a.hideName = q.team !== self()?.team && q.p.distanceTo(c) > 14; a.update(q, dt); }
   world.followSun(c); fx.update(dt); snd.listen(cam); renderer.render(scene, cam);
 }
 // Browsers pause drawing in hidden tabs; keep the match running for everyone else if the host looks away.
@@ -284,10 +294,12 @@ async function begin(how) {
   lock(false);
 }
 function setupView(t) { view.arms?.L.a.parent && [view.arms.L.a, view.arms.L.b, view.arms.R.a, view.arms.R.b, view.arms.hl, view.arms.hr].forEach(o => o.removeFromParent()); view.guns.forEach(g => g.removeFromParent()); view.arms = new Arms(view.g, t, .47); flatten(view.arms.hl); flatten(view.arms.hr); view.guns = GUNS.map((_, i) => { const g = makeGun(i); g.flash.scale.setScalar(.55); if (i === 0 && custom.rifle) skin(g); flatten(g, [g.mag, g.flash]); flatten(g.mag); view.g.add(g); return g; }); }
-$('#quick').onclick = () => begin('quick'); $('#host').onclick = () => begin('host'); $('#join').onclick = () => begin('join'); $('#solo').onclick = () => begin('solo'); $('#code').onkeydown = e => { if (e.key === 'Enter') begin('join'); }; $('#resume').onclick = grabMouse; if (headset) $('#resume').hidden = true; $('#share').onclick = async () => { const u = new URL(location.href.split('?')[0]); u.searchParams.set('room', net.code); try { await navigator.clipboard.writeText(u.href); $('#share').textContent = 'Link copied'; } catch { $('#share').textContent = u.href; } setTimeout(() => $('#share').textContent = 'Copy invite link', 2500); };
+const mv = $('#move'); mv.value = armMode ? 'arms' : 'sticks'; mv.onchange = () => { armMode = mv.value === 'arms'; localStorage.tfMove = mv.value; };
+addEventListener('pointerdown', () => { if (snd.ctx?.state === 'suspended') snd.ctx.resume(); });
+$('#quick').onclick = () => begin('quick'); $('#host').onclick = () => begin('host'); $('#join').onclick = () => begin('join'); $('#solo').onclick = () => begin('solo'); $('#code').onkeydown = e => { if (e.key === 'Enter') begin('join'); }; $('#resume').onclick = grabMouse; if (headset) $('#resume').hidden = true; $('#share').onclick = async () => { const u = new URL(location.href.split('?')[0]); u.searchParams.set('room', net.code); u.searchParams.set('play', '1'); try { await navigator.clipboard.writeText(u.href); $('#share').textContent = 'Link copied'; } catch { $('#share').textContent = u.href; } setTimeout(() => $('#share').textContent = 'Copy invite link', 2500); };
 if (Q.get('room')) { $('#code').value = Q.get('room').slice(0, 6).toUpperCase(); }
 
 lock(true); status('Loading the battlefield…');
-try { custom = await loadCustomModels(); world = await buildWorld(scene, low); fx = new FX(scene, world.canvasTex); buildRacks(); status(Q.get('room') ? 'Your friend’s room code is filled in. Press Join.' : ''); lock(false); } catch (e) { console.error(e); status('Loading failed: ' + e.message); }
+try { custom = await loadCustomModels(); world = await buildWorld(scene, low); fx = new FX(scene, world.canvasTex); buildRacks(); status(Q.get('room') ? 'Your friend’s room code is filled in. Press Join.' : ''); lock(false); if (Q.has('play')) begin(Q.get('room') ? 'join' : 'quick'); } catch (e) { console.error(e); status('Loading failed: ' + e.message); }
 renderer.setAnimationLoop(frame);
-if (Q.has('test') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.TF = { THREE, scene, cam, rig, renderer, players, me, self, net, keys, mouse, view, shoot, reload, swap, wear, throwNade, fire, damage, score, floorAt, collide, rayWorld, LANES, begin, fx, boom, hands, step, state: () => ({ playing, myId, clock, over, nades: nades.length }), set: o => { if ('clock' in o) clock = o.clock; } };
+if (Q.has('test') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.TF = { arm, THREE, scene, cam, rig, renderer, players, me, self, net, keys, mouse, view, shoot, reload, swap, wear, throwNade, fire, damage, score, floorAt, collide, rayWorld, LANES, begin, fx, boom, hands, step, state: () => ({ playing, myId, clock, over, nades: nades.length }), set: o => { if ('clock' in o) clock = o.clock; } };
